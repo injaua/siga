@@ -18,7 +18,7 @@ import Spinner from './Spinner.vue';
  * gestão simples (bens, artigos, rubricas, funcionários…).
  *
  * colunas: [{ chave, label, formato?: 'data'|'datahora'|'moeda'|'badge'|'sim_nao', valor?: (item) => texto, classe? }]
- * campos:  [{ chave, label, tipo?: text|number|date|datetime-local|time|email|textarea|select|checkbox, opcoes?, obrigatorio?, col?, dica?, visivel?: (campos) => bool }]
+ * campos:  [{ chave, label, tipo?: text|number|date|datetime-local|time|email|password|textarea|select|checkbox, opcoes?, obrigatorio?: bool|(campos) => bool, col?, dica?, visivel?: (campos) => bool, inicial?: (item|null) => valor }]
  * filtros: [{ chave, label, opcoes }]
  * Slots: "topo" (botões no cabeçalho), "accoes" ({ item, recarregar }) e "rodape" ({ item }).
  */
@@ -68,6 +68,7 @@ watch(
 onMounted(recarregar);
 
 function valorInicial(campo, item) {
+    if (campo.inicial) return campo.inicial(item);
     const valor = item ? item[campo.chave] : (props.padrao[campo.chave] ?? (campo.tipo === 'checkbox' ? false : campo.tipo === 'select' ? null : ''));
     if (campo.tipo === 'datetime-local' && valor) return paraDatetimeLocal(valor);
     if (campo.tipo === 'date' && valor) return String(valor).slice(0, 10);
@@ -150,7 +151,7 @@ defineExpose({ recarregar, abrir });
             <div class="ms-auto d-flex flex-wrap gap-2">
                 <slot name="topo" :recarregar="recarregar" />
                 <BotaoExportar v-if="exportavel" :titulo="titulo ? titulo.charAt(0).toUpperCase() + titulo.slice(1) : $t('Lista')" :obter="dadosExportacao" />
-                <button v-if="podeGerir && campos.length" class="btn btn-primary" @click="abrir()"><Icon name="plus" :size="16" /> {{ $t('Novo') }}</button>
+                <button v-if="podeGerir && props.campos.length" class="btn btn-primary" @click="abrir()"><Icon name="plus" :size="16" /> {{ $t('Novo') }}</button>
             </div>
         </div>
         <Loading v-if="carregando" />
@@ -170,7 +171,7 @@ defineExpose({ recarregar, abrir });
                         </td>
                         <td class="text-end text-nowrap">
                             <slot name="accoes" :item="item" :recarregar="recarregar" />
-                            <template v-if="podeGerir && campos.length">
+                            <template v-if="podeGerir && props.campos.length">
                                 <button class="btn btn-sm btn-light" :title="$t('Editar')" @click="abrir(item)"><Icon name="edit" :size="16" /></button>
                                 <button v-if="podeEliminar" class="btn btn-sm btn-light text-danger" :title="$t('Eliminar')" @click="eliminar(item)"><Icon name="trash" :size="16" /></button>
                             </template>
@@ -196,7 +197,7 @@ defineExpose({ recarregar, abrir });
                     :label="campo.label"
                     :type="campo.tipo === 'select' ? 'text' : campo.tipo ?? 'text'"
                     :options="campo.tipo === 'select' ? campo.opcoes : null"
-                    :required="campo.obrigatorio"
+                    :required="typeof campo.obrigatorio === 'function' ? campo.obrigatorio(campos) : campo.obrigatorio"
                     :hint="campo.dica"
                     :rows="3"
                     :error="errors[campo.chave]"

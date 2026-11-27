@@ -42,7 +42,7 @@ const progresso = ref(null);
 const TAMANHO_MAXIMO = 20 * 1024 * 1024;
 
 const doc = reactive({
-    titulo: '', classe: null, disciplina_id: null, ano_lectivo_id: null, trimestre: null, data_inicio: '', data_fim: '', plano_pai_id: null,
+    titulo: '', classe: null, disciplina_id: null, ano_lectivo_id: null, trimestre: null, data_inicio: '', data_fim: '', plano_pai_id: null, documento_quinzenal_id: null,
     data: '', hora_inicio: '', duracao: 45, turma_ids: [], cabecalho: '', texto: '', campos: {}, linhas: [],
 });
 
@@ -74,6 +74,31 @@ const turmasDoPar = computed(() => {
 });
 const paiEscolhido = computed(() => pais.value.find((p) => p.id === doc.plano_pai_id) ?? null);
 
+/** Plano de aula: o plano quinzenal (ficheiro do arquivo) de que depende, da disciplina e classe escolhidas. */
+const quinzenais = ref([]);
+const quinzenalEscolhido = computed(() => quinzenais.value.find((q) => q.id === doc.documento_quinzenal_id) ?? null);
+const opcoesQuinzenais = computed(() => quinzenais.value.map((q) => ({ value: q.id, label: `${q.titulo} (${formatDate(q.data_inicio)} – ${formatDate(q.data_fim)})` })));
+
+async function carregarQuinzenais() {
+    const par = paresAula.value.find((p) => p.value === parAula.value);
+    if (!par) {
+        quinzenais.value = [];
+        return;
+    }
+    quinzenais.value = (await api.get('/planificacao/arquivo/quinzenal/documentos', { params: { classe: par.classe, disciplina_id: par.disciplina_id } })).data.data;
+    if (doc.documento_quinzenal_id && !quinzenalEscolhido.value) doc.documento_quinzenal_id = null;
+    // Sem escolha, o plano quinzenal cujo período inclui o dia da aula (ou o único que há).
+    if (!doc.documento_quinzenal_id) {
+        doc.documento_quinzenal_id = (doc.data ? quinzenais.value.find((q) => q.data_inicio <= doc.data && q.data_fim >= doc.data) : null)?.id
+            ?? (quinzenais.value.length === 1 ? quinzenais.value[0].id : null);
+    }
+}
+
+watch(() => doc.documento_quinzenal_id, () => {
+    const q = quinzenalEscolhido.value;
+    if (q && (!doc.data || doc.data < q.data_inicio || doc.data > q.data_fim)) doc.data = q.data_inicio;
+});
+
 const etiquetaTexto = computed(() => ({
     programa: t('Texto do programa (introdução, objectivos gerais, orientações metodológicas, avaliação…)'),
     analitico: t('Notas e orientações (opcional)'),
@@ -89,6 +114,7 @@ function preencher(dados) {
     Object.assign(doc, {
         titulo: dados.titulo ?? '', classe: dados.classe ?? null, disciplina_id: dados.disciplina_id ?? null, ano_lectivo_id: dados.ano_lectivo_id ?? null,
         trimestre: dados.trimestre ?? null, data_inicio: dados.data_inicio ?? '', data_fim: dados.data_fim ?? '', plano_pai_id: dados.plano_pai_id ?? null,
+        documento_quinzenal_id: dados.documento_quinzenal_id ?? null,
         data: dados.data ?? '', hora_inicio: dados.hora_inicio ?? '', duracao: dados.duracao ?? 45, turma_ids: (dados.turmas ?? []).map((turma) => turma.id),
         cabecalho: (dados.cabecalho ?? []).join('\n'), texto: dados.texto ?? '', campos: { ...(dados.campos ?? {}) },
         linhas: (dados.linhas ?? []).map((linha) => ({ ...linhaVazia(), ...linha })),
@@ -120,6 +146,15 @@ async function montar() {
         const anoActivo = anos.value.find((a) => a.activo)?.value ?? null;
         preencher({ cabecalho: ambito.value.cabecalho_padrao, ano_lectivo_id: comTrimestre.value ? anoActivo : null, linhas: [linhaVazia()] });
         if (paresAula.value.length === 1) parAula.value = paresAula.value[0].value;
+        // Vindo do arquivo ("Plano de aula" num plano quinzenal): fica ligado a esse plano.
+        if (aula.value && route.query.quinzenal) {
+            const quinzenal = (await api.get('/planificacao/arquivo/quinzenal/documentos')).data.data.find((q) => q.id === Number(route.query.quinzenal));
+            if (quinzenal) {
+                parAula.value = `${quinzenal.classe}-${quinzenal.disciplina_id}`;
+                doc.documento_quinzenal_id = quinzenal.id;
+                doc.data = quinzenal.data_inicio;
+            }
+        }
         // Vindo de um documento (ex.: "Plano quinzenal" a partir do plano analítico): herda os seus dados.
         if (route.query.pai) {
             const pai = (await api.get(`/planificacoes/${route.query.pai}`)).data.data;
@@ -155,7 +190,7 @@ async function carregarPais() {
     if (doc.plano_pai_id && !pais.value.some((p) => p.id === doc.plano_pai_id)) doc.plano_pai_id = null;
     if (aula.value && !doc.plano_pai_id && doc.data) doc.plano_pai_id = pais.value.find((p) => p.data_inicio <= doc.data && p.data_fim >= doc.data)?.id ?? null;
 }
-watch(() => [doc.classe, doc.disciplina_id, doc.trimestre, parAula.value, carregado.value], () => carregado.value && carregarPais());
+watch(() => [doc.classe, doc.disciplina_id, doc.trimestre, parAula.value, carregado.value], () => carregado.value && (aula.value ? carregarQuinzenais() : carregarPais()));
 watch(parAula, (novo, antigo) => {
     if (antigo !== undefined && antigo !== null) doc.turma_ids = [];
     if (turmasDoPar.value.length === 1) doc.turma_ids = [turmasDoPar.value[0].turma_id];
@@ -224,7 +259,7 @@ async function guardar() {
         classe: aula.value ? par?.classe : doc.classe, disciplina_id: aula.value ? par?.disciplina_id : doc.disciplina_id,
         ano_lectivo_id: comTrimestre.value ? doc.ano_lectivo_id : null, trimestre: comTrimestre.value ? doc.trimestre : null,
         data_inicio: tipo.value === 'quinzenal' ? doc.data_inicio : null, data_fim: tipo.value === 'quinzenal' ? doc.data_fim : null,
-        plano_pai_id: doc.plano_pai_id, data: aula.value ? doc.data : null, hora_inicio: aula.value ? doc.hora_inicio : null,
+        plano_pai_id: aula.value ? null : doc.plano_pai_id, documento_quinzenal_id: aula.value ? doc.documento_quinzenal_id : null, data: aula.value ? doc.data : null, hora_inicio: aula.value ? doc.hora_inicio : null,
         duracao: aula.value ? Number(doc.duracao) : null, turma_ids: aula.value ? doc.turma_ids : null,
         cabecalho: doc.cabecalho.split('\n'), texto: doc.texto || null, campos: aula.value ? doc.campos : null, linhas: doc.linhas,
     };
@@ -310,8 +345,8 @@ async function guardar() {
                         <p v-if="!paresAula.length" class="small text-danger mt-1 mb-0">{{ $t('Não tem turmas atribuídas no ano lectivo corrente.') }}</p>
                     </div>
                     <div class="col-md-6">
-                        <Field v-model="doc.plano_pai_id" :label="$t('Plano quinzenal')" :options="pais.map((p) => ({ value: p.id, label: `${p.titulo} (${formatDate(p.data_inicio)} – ${formatDate(p.data_fim)})` }))" :error="erros.plano_pai_id" required />
-                        <p v-if="parAula && !pais.length" class="small text-warning-emphasis mt-1 mb-0">{{ $t('Ainda não há plano quinzenal desta disciplina e classe. Elabore-o primeiro.') }}</p>
+                        <Field v-model="doc.documento_quinzenal_id" :label="$t('Plano quinzenal')" :options="opcoesQuinzenais" :error="erros.documento_quinzenal_id" required />
+                        <p v-if="parAula && !quinzenais.length" class="small text-warning-emphasis mt-1 mb-0">{{ $t('Ainda não há plano quinzenal desta disciplina e classe no arquivo da planificação.') }}</p>
                     </div>
                     <fieldset class="col-12">
                         <legend class="form-label small fw-medium mb-1">{{ $t('Turmas em que o plano será usado') }} <span class="text-danger">*</span></legend>
@@ -325,8 +360,8 @@ async function guardar() {
                         <p v-if="erros.turma_ids" class="small text-danger mt-1 mb-0">{{ erros.turma_ids }}</p>
                     </fieldset>
                     <div class="col-sm-4">
-                        <Field v-model="doc.data" type="date" :label="$t('Data')" :error="erros.data" required />
-                        <p v-if="paiEscolhido" class="form-text text-xs mt-1 mb-0">{{ $t('No período {inicio} – {fim}.', { inicio: formatDate(paiEscolhido.data_inicio), fim: formatDate(paiEscolhido.data_fim) }) }}</p>
+                        <Field v-model="doc.data" type="date" :label="$t('Dia')" :error="erros.data" required />
+                        <p v-if="quinzenalEscolhido" class="form-text text-xs mt-1 mb-0">{{ $t('No período {inicio} – {fim}.', { inicio: formatDate(quinzenalEscolhido.data_inicio), fim: formatDate(quinzenalEscolhido.data_fim) }) }}</p>
                     </div>
                     <div class="col-sm-4"><Field v-model="doc.hora_inicio" type="time" :label="$t('Hora')" :error="erros.hora_inicio" required /></div>
                     <div class="col-sm-4"><Field v-model="doc.duracao" type="number" :label="$t('Tempo (minutos)')" :error="erros.duracao" required /></div>

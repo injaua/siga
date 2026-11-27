@@ -2,6 +2,7 @@
 
 namespace App\Modules\Identity\Resources;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Identity\Models\User;
 use App\Modules\Organizations\Resources\EntidadeResource;
 use Illuminate\Http\Request;
@@ -37,6 +38,15 @@ class UserResource extends JsonResource
             'permissoes_directas' => $this->whenLoaded('permissoesDirectas', fn () => $this->permissoesDirectas->pluck('chave')->values()),
             // Permissões efectivas: apenas para o próprio utilizador (sessão), usadas no menu.
             'permissoes' => $this->when($request->user()?->is($this->resource) ?? false, fn () => $this->permissoes()),
+            // Acesso pedagógico limitado a um ciclo, classe, turma ou disciplina (sem os mapas da escola inteira).
+            // Funções pedagógicas com o seu âmbito, para o menu "As minhas funções" (um submenu por função).
+            'funcoes_pedagogicas' => $this->when($request->user()?->is($this->resource) ?? false, fn () => collect(app(AmbitoPedagogico::class)->regras($this->resource)['ambitos'])
+                ->map(fn (array $ambito) => [
+                    'tipo' => $ambito['tipo'], 'funcao' => $ambito['funcao'], 'titulo' => $ambito['titulo'],
+                    'classes' => $ambito['classes'] ?? null, 'turma_id' => $ambito['turmas'][0] ?? null,
+                    'disciplina_id' => $ambito['disciplina_id'] ?? null, 'dap' => $ambito['dap'] ?? false,
+                ])->values()),
+            'ambito_pedagogico' => $this->when($request->user()?->is($this->resource) ?? false, fn () => app(AmbitoPedagogico::class)->restritoNaPedagogia($this->resource)),
             'aluno_id' => $this->whenLoaded('aluno', fn () => $this->aluno?->id),
             'professor_id' => $this->whenLoaded('professor', fn () => $this->professor?->id),
             'encarregado_id' => $this->whenLoaded('encarregado', fn () => $this->encarregado?->id),

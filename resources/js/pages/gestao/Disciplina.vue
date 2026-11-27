@@ -54,7 +54,7 @@ const campos = computed(() => [
 </script>
 
 <template>
-    <PageHeader :title="$t('Disciplina e comportamento')" :subtitle="gestor ? $t('Todas as ocorrências da escola e as medidas aplicadas.') : $t('As ocorrências que registou.')" />
+    <PageHeader :title="$t('Registo comportamental')" :subtitle="gestor ? $t('Todas as ocorrências da escola e as medidas aplicadas.') : $t('As ocorrências que registou.')" />
     <div class="d-flex gap-2 mb-3" style="max-width: 28rem">
         <Field v-model="pesquisa" :placeholder="$t('Procurar aluno para o formulário…')" @change="procurarAlunos" />
     </div>

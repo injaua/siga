@@ -145,7 +145,9 @@ async function corrigir(tentativa, questao) {
     }
 }
 
-const lancamento = ref({ trimestre: 1, tipo: 'ACS', numero: 1 });
+// Só o trimestre actual está aberto ao lançamento de notas.
+const trimestreAberto = auth.opcoes?.trimestre_actual ?? 1;
+const lancamento = ref({ trimestre: trimestreAberto, tipo: 'ACS', numero: 1 });
 
 async function lancarNaPauta() {
     try {
@@ -304,9 +306,9 @@ const abertas = computed(() => (alvo.value?.detalhe?.questoes ?? []).filter((q) 
             </table>
             <p v-if="!resultados.length" class="small text-body-secondary mb-0">{{ $t('Ainda nenhum aluno iniciou o teste.') }}</p>
             <div v-else class="border-top pt-3 mt-3 d-flex flex-wrap gap-2 align-items-end">
-                <span class="small fw-medium w-100">{{ $t('Lançar as notas na pauta') }} <span v-if="alvo.lancamento_pauta" class="text-body-secondary">({{ $t('último lançamento: {tipo} {numero}, {t}.º trimestre', { tipo: alvo.lancamento_pauta.tipo, numero: alvo.lancamento_pauta.numero, t: alvo.lancamento_pauta.trimestre }) }})</span></span>
-                <select v-model="lancamento.trimestre" class="form-select form-select-sm" style="width: 8rem" :aria-label="$t('Trimestre')"><option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ n }}.º {{ $t('trimestre') }}</option></select>
-                <select v-model="lancamento.tipo" class="form-select form-select-sm" style="width: 6rem" :aria-label="$t('Tipo')"><option v-for="tp in ['ACS', 'ACP', 'AT']" :key="tp" :value="tp">{{ tp }}</option></select>
+                <span class="small fw-medium w-100">{{ $t('Lançar as notas no DEC') }} <span v-if="alvo.lancamento_pauta" class="text-body-secondary">({{ $t('último lançamento: {tipo} {numero}, {t}.º trimestre', { tipo: alvo.lancamento_pauta.tipo, numero: alvo.lancamento_pauta.numero, t: alvo.lancamento_pauta.trimestre }) }})</span></span>
+                <span class="badge text-bg-light border align-self-center">{{ $t('{n}.º trimestre', { n: lancamento.trimestre }) }}</span>
+                <select v-model="lancamento.tipo" class="form-select form-select-sm" style="width: 6rem" :aria-label="$t('Tipo')"><option v-for="tp in ['ACS', 'AT']" :key="tp" :value="tp">{{ tp }}</option></select>
                 <select v-model="lancamento.numero" class="form-select form-select-sm" style="width: 6rem" :aria-label="$t('Número')"><option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">N.º {{ n }}</option></select>
                 <button type="button" class="btn btn-sm btn-primary" @click="lancarNaPauta">{{ $t('Lançar') }}</button>
                 <span class="text-xs text-body-secondary w-100">{{ $t('As notas dos alunos com respostas por corrigir só são lançadas depois da correcção (pode lançar de novo).') }}</span>

@@ -21,7 +21,8 @@ const doc = ref(null);
 
 const definicao = computed(() => tipoPlanificacao(doc.value?.tipo));
 const filhoTipo = computed(() => ({ programa: 'analitico', analitico: 'quinzenal', quinzenal: 'aula' })[doc.value?.tipo] ?? null);
-const podeCriarFilho = computed(() => filhoTipo.value && ambito.value?.elabora?.[filhoTipo.value]);
+// Só o plano de aula se elabora no editor (os restantes são ficheiros do arquivo).
+const podeCriarFilho = computed(() => filhoTipo.value === 'aula' && ambito.value?.elabora?.aula);
 
 /** Colunas unidas na vertical enquanto a unidade temática se repete. */
 const COLUNAS_UNIDAS = ['unidade', 'unidade_tematica', 'numero_aulas'];
@@ -136,6 +137,13 @@ const imprimir = () => window.print();
         </article>
 
         <div class="no-print row g-3 mt-1">
+            <div v-if="doc.quinzenal" class="col-md-6">
+                <div class="card card-body small">
+                    <p class="text-body-secondary mb-1">{{ $t('Depende do plano quinzenal') }}</p>
+                    <RouterLink :to="{ name: 'planos-quinzenais', query: doc.quinzenal.pasta_id ? { pasta: doc.quinzenal.pasta_id } : {} }" class="fw-medium">{{ doc.quinzenal.titulo }}</RouterLink>
+                    <span class="text-body-secondary">{{ formatDate(doc.quinzenal.data_inicio) }} – {{ formatDate(doc.quinzenal.data_fim) }}</span>
+                </div>
+            </div>
             <div v-if="doc.pai" class="col-md-6">
                 <div class="card card-body small">
                     <p class="text-body-secondary mb-1">{{ $t('Subordina-se a') }}</p>

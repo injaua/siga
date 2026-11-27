@@ -8,6 +8,9 @@ import Field from '../Field.vue';
  * opcionalmente, o nível), coordenador de ciclo (nível e ciclo), coordenador de classe (classe),
  * director de turma (turmas) e membro do conselho da escola. O v-model é a lista de funções no
  * formato da API: [{ funcao, nivel, ciclo, classe, disciplina_id, turma_id }].
+ *
+ * Com opcoes.classes_do_ambito (o Director Adjunto Pedagógico de um ciclo), só se oferecem as
+ * funções, os ciclos, as classes e as turmas desse ciclo.
  */
 const model = defineModel({ type: Array, default: () => [] });
 const props = defineProps({
@@ -16,7 +19,7 @@ const props = defineProps({
 });
 
 const estado = reactive({
-    delegado_disciplina: { activo: false, disciplinas: [], nivel: null },
+    delegado_disciplina: { activo: false, disciplinas: [], nivel: null, ciclo: null },
     coordenador_ciclo: { activo: false, nivel: null, ciclo: null },
     coordenador_classe: { activo: false, classe: null },
     director_turma: { activo: false, turmas: [] },
@@ -35,6 +38,7 @@ function carregar(lista) {
         if (funcao.funcao === 'delegado_disciplina') {
             item.disciplinas.push(funcao.disciplina_id);
             item.nivel = funcao.nivel ?? null;
+            item.ciclo = funcao.ciclo ?? null;
         }
         if (funcao.funcao === 'coordenador_ciclo') Object.assign(item, { nivel: funcao.nivel, ciclo: funcao.ciclo });
         if (funcao.funcao === 'coordenador_classe') item.classe = funcao.classe;
@@ -50,7 +54,7 @@ watch(
         const lista = [];
         if (estado.delegado_disciplina.activo) {
             const disciplinas = estado.delegado_disciplina.disciplinas.length ? estado.delegado_disciplina.disciplinas : [null];
-            disciplinas.forEach((id) => lista.push({ funcao: 'delegado_disciplina', disciplina_id: id, nivel: estado.delegado_disciplina.nivel }));
+            disciplinas.forEach((id) => lista.push({ funcao: 'delegado_disciplina', disciplina_id: id, nivel: estado.delegado_disciplina.nivel, ciclo: estado.delegado_disciplina.ciclo }));
         }
         if (estado.coordenador_ciclo.activo) lista.push({ funcao: 'coordenador_ciclo', nivel: estado.coordenador_ciclo.nivel, ciclo: estado.coordenador_ciclo.ciclo });
         if (estado.coordenador_classe.activo) lista.push({ funcao: 'coordenador_classe', classe: estado.coordenador_classe.classe });
@@ -64,8 +68,20 @@ watch(
     { deep: true },
 );
 
-const niveis = computed(() => estruturaEnsino().map((nivel) => ({ value: nivel.nivel, label: nivel.label })));
-const ciclos = computed(() => (estruturaEnsino().find((nivel) => nivel.nivel === estado.coordenador_ciclo.nivel)?.ciclos ?? []).map((ciclo) => ({ value: ciclo.ciclo, label: ciclo.label })));
+const classesDoAmbito = computed(() => props.opcoes.classes_do_ambito ?? null);
+/** As classes estão todas no âmbito de quem atribui (sem âmbito, todas servem). */
+const noAmbito = (classes) => !classesDoAmbito.value || (classes.length > 0 && classes.every((classe) => classesDoAmbito.value.includes(classe)));
+const disponivel = (funcao) => props.opcoes.funcoes.some((item) => item.value === funcao);
+const niveis = computed(() => estruturaEnsino().filter((nivel) => nivel.ciclos.some((ciclo) => noAmbito(ciclo.classes))).map((nivel) => ({ value: nivel.nivel, label: nivel.label })));
+const classes = computed(() => opcoesClasse().filter((opcao) => noAmbito([Number(opcao.value)])));
+/** Ciclos do delegado: os do nível escolhido ou, sem nível, os da escola (I e II Ciclo). */
+const ciclosDelegado = computed(() => {
+    const niveisEscolhidos = estruturaEnsino().filter((nivel) => !estado.delegado_disciplina.nivel || nivel.nivel === estado.delegado_disciplina.nivel);
+    const vistos = new Map();
+    niveisEscolhidos.flatMap((nivel) => nivel.ciclos).filter((ciclo) => noAmbito(ciclo.classes)).forEach((ciclo) => vistos.set(ciclo.ciclo, ciclo.label));
+    return [...vistos].map(([value, label]) => ({ value, label }));
+});
+const ciclos = computed(() => (estruturaEnsino().find((nivel) => nivel.nivel === estado.coordenador_ciclo.nivel)?.ciclos ?? []).filter((ciclo) => noAmbito(ciclo.classes)).map((ciclo) => ({ value: ciclo.ciclo, label: ciclo.label })));
 const rotulo = (valor) => props.opcoes.funcoes.find((funcao) => funcao.value === valor)?.label ?? valor;
 
 /** Primeiro erro de validação de uma função (as chaves vêm como funcoes.N.campo). */
@@ -94,7 +110,12 @@ function erroDe(funcao) {
                         <span v-if="!opcoes.disciplinas.length" class="small text-body-secondary">{{ $t('A escola ainda não tem disciplinas registadas.') }}</span>
                     </div>
                 </div>
-                <div class="col-sm-4"><Field v-model="estado.delegado_disciplina.nivel" :label="$t('Nível de ensino')" :options="niveis" :vazio="$t('— Todos —')" /></div>
+                <div class="col-sm-4">
+                    <Field v-model="estado.delegado_disciplina.nivel" :label="$t('Nível de ensino')" :options="niveis" :vazio="$t('— Todos —')" />
+                    <div class="mt-2">
+                        <Field v-model="estado.delegado_disciplina.ciclo" :label="$t('Ciclo')" :options="ciclosDelegado" :vazio="classesDoAmbito ? '' : $t('— Todos —')" :required="Boolean(classesDoAmbito)" :hint="$t('Com ciclo, é o Delegado de Disciplina do I ou do II Ciclo.')" />
+                    </div>
+                </div>
             </div>
             <p v-if="erroDe('delegado_disciplina')" class="small text-danger mt-1 mb-0">{{ erroDe('delegado_disciplina') }}</p>
         </div>
@@ -120,7 +141,7 @@ function erroDe(funcao) {
                 <span class="form-check-label small fw-medium">{{ rotulo('coordenador_classe') }}</span>
             </label>
             <div v-if="estado.coordenador_classe.activo" class="mt-1">
-                <Field v-model="estado.coordenador_classe.classe" :label="$t('Classe')" :options="opcoesClasse()" required />
+                <Field v-model="estado.coordenador_classe.classe" :label="$t('Classe')" :options="classes" required />
             </div>
             <p v-if="erroDe('coordenador_classe')" class="small text-danger mt-1 mb-0">{{ erroDe('coordenador_classe') }}</p>
         </div>
@@ -144,8 +165,8 @@ function erroDe(funcao) {
             <p v-if="erroDe('director_turma')" class="small text-danger mt-1 mb-0">{{ erroDe('director_turma') }}</p>
         </div>
 
-        <!-- Membro do conselho da escola -->
-        <div class="border rounded-3 p-2">
+        <!-- Membro do conselho da escola (não é uma função de ciclo) -->
+        <div v-if="disponivel('membro_conselho_escola')" class="border rounded-3 p-2">
             <label class="form-check mb-0">
                 <input v-model="estado.membro_conselho_escola.activo" type="checkbox" class="form-check-input" />
                 <span class="form-check-label small fw-medium">{{ rotulo('membro_conselho_escola') }}</span>

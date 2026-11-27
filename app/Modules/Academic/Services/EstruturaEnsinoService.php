@@ -88,6 +88,20 @@ class EstruturaEnsinoService
     }
 
     /**
+     * Classes de um ciclo em todos os níveis de ensino da escola (ex.: o I Ciclo do ESG).
+     *
+     * @return list<int>
+     */
+    public function classesDoCiclo(int $ciclo): array
+    {
+        return $this->niveis()
+            ->flatMap(fn (NivelEnsino $nivelEnsino) => $nivelEnsino->ciclos)
+            ->filter(fn (CicloEnsino $cicloEnsino) => $cicloEnsino->ciclo->value === $ciclo)
+            ->flatMap(fn (CicloEnsino $cicloEnsino) => $cicloEnsino->classes())
+            ->unique()->sort()->values()->all();
+    }
+
+    /**
      * Nível de ensino e ciclo a que pertence a classe, ou null se a escola não a tiver registada.
      *
      * @return array{nivel: string, nivel_label: string, ciclo: int, ciclo_label: string}|null

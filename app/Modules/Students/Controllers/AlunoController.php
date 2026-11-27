@@ -2,6 +2,7 @@
 
 namespace App\Modules\Students\Controllers;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Students\Models\Aluno;
 use App\Modules\Students\Repositories\AlunoRepository;
 use App\Modules\Students\Requests\SaveAlunoRequest;
@@ -21,7 +22,7 @@ class AlunoController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        return AlunoResource::collection($this->repositorio->pesquisar($request->only(['q', 'turma_id', 'sem_turma', 'per_page'])));
+        return AlunoResource::collection($this->repositorio->pesquisar($request->only(['q', 'turma_id', 'classe', 'sem_turma', 'per_page']), $request->user()));
     }
 
     public function store(SaveAlunoRequest $request): AlunoResource
@@ -31,8 +32,11 @@ class AlunoController extends Controller
         return new AlunoResource($aluno->load(['user', 'matriculaActual.turma']));
     }
 
-    public function show(Aluno $aluno): AlunoResource
+    public function show(Request $request, Aluno $aluno, AmbitoPedagogico $ambito): AlunoResource
     {
+        abort_if($ambito->restrito($request->user(), 'alunos.ver')
+            && ! Aluno::query()->whereKey($aluno->id)->tap(fn ($q) => $ambito->filtrarAlunos($q, $request->user(), 'alunos.ver'))->exists(), 403, __('Este aluno não está no seu âmbito.'));
+
         return new AlunoResource($aluno->load([
             'user',
             'matriculaActual.turma',

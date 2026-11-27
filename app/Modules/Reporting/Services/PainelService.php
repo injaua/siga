@@ -161,7 +161,7 @@ class PainelService
      */
     public function aluno(?Aluno $aluno): array
     {
-        $matricula = $aluno?->matriculaActual;
+        $matricula = $aluno?->loadMissing('matriculaActual')->matriculaActual;
 
         if ($aluno === null || $matricula === null) {
             return ['matriculado' => false];

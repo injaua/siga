@@ -47,6 +47,12 @@ class PlanificacaoResource extends JsonResource
             'hora_inicio' => $this->hora_inicio ? substr($this->hora_inicio, 0, 5) : null,
             'duracao' => $this->duracao,
             'plano_pai_id' => $this->plano_pai_id,
+            'documento_quinzenal_id' => $this->documento_quinzenal_id,
+            // Plano quinzenal (ficheiro do arquivo) de que o plano de aula depende.
+            'quinzenal' => $this->whenLoaded('quinzenal', fn () => $this->quinzenal ? [
+                'id' => $this->quinzenal->id, 'titulo' => $this->quinzenal->titulo, 'pasta_id' => $this->quinzenal->pasta_id,
+                'data_inicio' => $this->quinzenal->data_inicio?->toDateString(), 'data_fim' => $this->quinzenal->data_fim?->toDateString(),
+            ] : null),
             'pai' => $this->whenLoaded('pai', fn () => $this->pai ? [
                 'id' => $this->pai->id, 'tipo' => $this->pai->tipo->value, 'titulo' => $this->pai->titulo,
                 'data_inicio' => $this->pai->data_inicio?->toDateString(), 'data_fim' => $this->pai->data_fim?->toDateString(),

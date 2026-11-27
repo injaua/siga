@@ -27,6 +27,23 @@ enum TipoPlanificacao: string
     /**
      * Documento a que este se subordina.
      */
+    /**
+     * Programas de ensino, planos analíticos e planos quinzenais são ficheiros (Word ou PDF)
+     * guardados em pastas; só o plano de aula se elabora no sistema.
+     */
+    public function emArquivo(): bool
+    {
+        return $this !== self::Aula;
+    }
+
+    /**
+     * @return list<self>
+     */
+    public static function doArquivo(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $tipo) => $tipo->emArquivo()));
+    }
+
     public function pai(): ?self
     {
         return match ($this) {

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
-import api from '../../api';
+import api, { parseError } from '../../api';
 import BotaoExportar from '../../components/BotaoExportar.vue';
 import Field from '../../components/Field.vue';
 import Loading from '../../components/Loading.vue';
@@ -17,16 +17,27 @@ const tabs = [{ value: 'efectivos', label: t('Efectivos escolares') }, { value: 
 const anos = ref([]);
 const anoId = ref(null);
 const dados = ref(null);
+const erro = ref(null);
 
 onMounted(async () => {
-    anos.value = (await api.get('/anos-lectivos')).data.data;
-    anoId.value = anos.value.find((a) => a.activo)?.id ?? anos.value[0]?.id ?? null;
+    try {
+        anos.value = (await api.get('/anos-lectivos')).data.data;
+        anoId.value = anos.value.find((a) => a.activo)?.id ?? anos.value[0]?.id ?? null;
+    } catch (error) {
+        erro.value = parseError(error).message;
+    }
 });
 
+/** Sem acesso (ex.: um âmbito pedagógico) ou com falha, mostra a mensagem em vez de ficar a carregar. */
 async function carregar() {
     dados.value = null;
+    erro.value = null;
     if (!anoId.value) return;
-    dados.value = (await api.get(`/relatorios/estatistica-oficial/${tab.value}`, { params: { ano_lectivo_id: anoId.value } })).data.data;
+    try {
+        dados.value = (await api.get(`/relatorios/estatistica-oficial/${tab.value}`, { params: { ano_lectivo_id: anoId.value } })).data.data;
+    } catch (error) {
+        erro.value = parseError(error).message;
+    }
 }
 watch([tab, anoId], carregar);
 
@@ -64,7 +75,8 @@ const tabelas = computed(() => {
         <div style="min-width: 12rem"><Field v-model="anoId" :label="$t('Ano lectivo')" :options="anos.map((a) => ({ value: a.id, label: String(a.ano) }))" /></div>
     </div>
     <Tabs v-model="tab" :tabs="tabs" />
-    <Loading v-if="!dados" />
+    <div v-if="erro" class="alert alert-warning" role="alert">{{ erro }}</div>
+    <Loading v-else-if="!dados" />
     <div v-for="tabela in tabelas" v-else :key="tabela.titulo" class="card mb-3">
         <div class="card-header bg-surface d-flex flex-wrap align-items-center gap-2 py-3">
             <h2 class="h6 fw-semibold mb-0 flex-grow-1">{{ tabela.titulo }}</h2>

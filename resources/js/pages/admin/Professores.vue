@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../api';
+import FiltroActivo from '../../components/FiltroActivo.vue';
 import FuncoesProfessor from '../../components/acessos/FuncoesProfessor.vue';
 import ListaPermissoes from '../../components/acessos/ListaPermissoes.vue';
 import EmptyState from '../../components/EmptyState.vue';
@@ -16,7 +18,9 @@ import { t } from '../../i18n';
 import { auth } from '../../stores/auth';
 
 const { itens, meta, carregando, carregar } = useLista();
-const filtros = ref({ q: '', page: 1 });
+// ?disciplina_id=…&rotulo=… (por exemplo a partir do menu do delegado de disciplina).
+const route = useRoute();
+const filtros = ref({ q: '', page: 1, disciplina_id: route.query.disciplina_id ? Number(route.query.disciplina_id) : undefined });
 const modal = ref(false);
 const editando = ref(null);
 const detalhe = ref(null);
@@ -55,11 +59,12 @@ async function abrir(professor = null) {
     editando.value = professor;
     abrindo.value = true;
     try {
-        if (podeFuncoes.value && !opcoesFuncoes.value) opcoesFuncoes.value = (await api.get('/professores/opcoes-funcoes')).data.data;
+        // As opções trazem também as disciplinas da escola, escolhidas no formulário.
+        if (!opcoesFuncoes.value) opcoesFuncoes.value = (await api.get('/professores/opcoes-funcoes')).data.data;
         const ficha = professor ? (await api.get(`/professores/${professor.id}`)).data.data : null;
         reset(ficha
-            ? { name: ficha.name, email: ficha.email, password: '', especialidade: ficha.especialidade, contacto: ficha.contacto, ativo: ficha.ativo, funcoes: ficha.funcoes ?? [], permissoes: ficha.permissoes ?? [] }
-            : { name: '', email: '', password: '', especialidade: '', contacto: '', ativo: true, funcoes: [], permissoes: [] });
+            ? { name: ficha.name, email: ficha.email, password: '', disciplinas: (ficha.disciplinas ?? []).map((d) => d.id), contacto: ficha.contacto, ativo: ficha.ativo, funcoes: ficha.funcoes ?? [], permissoes: ficha.permissoes ?? [] }
+            : { name: '', email: '', password: '', disciplinas: [], contacto: '', ativo: true, funcoes: [], permissoes: [] });
         modal.value = true;
     } finally {
         abrindo.value = false;
@@ -68,6 +73,10 @@ async function abrir(professor = null) {
 
 async function guardar() {
     const dados = { ...campos };
+    if (!dados.disciplinas?.length) {
+        errors.value = { ...errors.value, disciplinas: t('Escolha pelo menos uma disciplina.') };
+        return;
+    }
     if (editando.value && !dados.password) delete dados.password;
     if (!podeFuncoes.value) delete dados.funcoes;
     if (!podePermissoes.value) delete dados.permissoes;
@@ -92,13 +101,14 @@ async function eliminar(professor) {
 </script>
 
 <template>
-    <PageHeader :title="$t('Professores')" :subtitle="$t('Cadastro, especialidade e disciplinas atribuídas.')">
+    <PageHeader :title="$t('Professores')" :subtitle="$t('Cadastro, disciplinas que leccionam e turmas atribuídas.')">
         <button v-if="auth.pode('professores.gerir')" class="btn btn-primary" :disabled="abrindo" @click="abrir()"><Spinner v-if="abrindo && !editando" /><Icon v-else name="plus" :size="16" /> {{ $t('Novo professor') }}</button>
     </PageHeader>
+    <FiltroActivo v-if="filtros.disciplina_id" :texto="$t('Só os professores de {disciplina}.', { disciplina: route.query.rotulo ?? '' })" :limpar="{ name: 'professores' }" />
 
     <div class="card">
         <div class="card-header bg-surface py-3">
-            <input v-model="filtros.q" type="search" class="form-control" style="max-width: 18rem" :placeholder="$t('Nome ou especialidade…')" />
+            <input v-model="filtros.q" type="search" class="form-control" style="max-width: 18rem" :placeholder="$t('Nome ou disciplina…')" />
         </div>
         <Loading v-if="carregando" />
         <div v-else class="table-responsive">
@@ -106,7 +116,7 @@ async function eliminar(professor) {
                 <thead>
                     <tr>
                         <th>{{ $t('Nome') }}</th>
-                        <th>{{ $t('Especialidade') }}</th>
+                        <th>{{ $t('Disciplinas que lecciona') }}</th>
                         <th>{{ $t('Contacto') }}</th>
                         <th>{{ $t('Disciplinas atribuídas') }}</th>
                         <th>{{ $t('Estado') }}</th>
@@ -122,7 +132,12 @@ async function eliminar(professor) {
                                 <span v-for="funcao in p.funcoes" :key="funcao.id" class="badge text-bg-primary bg-opacity-10 text-primary fw-normal">{{ descreverFuncao(funcao) }}</span>
                             </div>
                         </td>
-                        <td>{{ p.especialidade ?? '—' }}</td>
+                        <td>
+                            <div v-if="p.disciplinas?.length" class="d-flex flex-wrap gap-1">
+                                <span v-for="d in p.disciplinas" :key="d.id" class="badge text-bg-light border fw-normal">{{ d.nome }}</span>
+                            </div>
+                            <span v-else>{{ p.especialidade ?? '—' }}</span>
+                        </td>
                         <td>{{ p.contacto ?? '—' }}</td>
                         <td>
                             <button class="btn btn-link btn-sm p-0 text-decoration-none" @click="verDisciplinas(p)">
@@ -160,8 +175,18 @@ async function eliminar(professor) {
                     :hint="editando ? $t('Deixe vazio para manter.') : ''"
                 />
             </div>
-            <div class="col-sm-6"><Field v-model="campos.especialidade" :label="$t('Especialidade')" :error="errors.especialidade" /></div>
             <div class="col-sm-6"><Field v-model="campos.contacto" :label="$t('Contacto')" :error="errors.contacto" /></div>
+            <fieldset class="col-12">
+                <legend class="form-label small mb-1">{{ $t('Disciplinas que lecciona') }} <span class="text-danger">*</span></legend>
+                <p v-if="!opcoesFuncoes?.disciplinas?.length" class="small text-body-secondary mb-0">{{ $t('A escola ainda não tem disciplinas registadas.') }}</p>
+                <div v-else class="row row-cols-2 row-cols-md-3 g-1 border rounded p-2 mx-0" :class="{ 'border-danger': errors.disciplinas }" style="max-height: 12rem; overflow-y: auto">
+                    <label v-for="d in opcoesFuncoes.disciplinas" :key="d.id" class="form-check small mb-0">
+                        <input v-model="campos.disciplinas" type="checkbox" class="form-check-input" :value="d.id" />
+                        <span class="form-check-label">{{ d.nome }}</span>
+                    </label>
+                </div>
+                <div v-if="errors.disciplinas" class="small text-danger mt-1">{{ errors.disciplinas }}</div>
+            </fieldset>
             <div v-if="editando" class="col-12 form-check ms-2">
                 <input id="prof-activo" v-model="campos.ativo" type="checkbox" class="form-check-input" />
                 <label for="prof-activo" class="form-check-label small">{{ $t('Conta activa') }}</label>
@@ -195,4 +220,5 @@ async function eliminar(professor) {
         </ul>
         <EmptyState v-if="!detalhe.turma_disciplinas.length" :message="$t('Sem disciplinas atribuídas. Atribua no detalhe de cada turma.')" />
     </Modal>
+
 </template>

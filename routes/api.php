@@ -57,6 +57,7 @@ use App\Modules\Identity\Controllers\MinhaContaController;
 use App\Modules\Identity\Controllers\PerfilController;
 use App\Modules\Identity\Controllers\PermissaoController;
 use App\Modules\Identity\Controllers\UserController;
+use App\Modules\IndividualRecords\Controllers\ProcessoIndividualController;
 use App\Modules\Integrations\Controllers\IntegracaoController;
 use App\Modules\Inventory\Controllers\BemController;
 use App\Modules\Library\Controllers\BibliotecaController;
@@ -68,6 +69,8 @@ use App\Modules\Movements\Stock\Controllers\MovimentoStockController;
 use App\Modules\OfficialDocuments\Controllers\DocumentoOficialController;
 use App\Modules\OfficialDocuments\Controllers\PedidoDocumentoController;
 use App\Modules\Organizations\Controllers\EntidadeController;
+use App\Modules\Planning\Controllers\ArquivoPlanificacaoController;
+use App\Modules\Planning\Controllers\FuncaoPedagogicaController;
 use App\Modules\Planning\Controllers\PlanificacaoController;
 use App\Modules\Reporting\Controllers\DashboardController;
 use App\Modules\Reporting\Controllers\EstatisticaController;
@@ -185,6 +188,22 @@ Route::prefix('v1')->group(function () {
             */
             Route::middleware('permissao:planificacoes.ver,planificacoes.supervisionar,aulas.leccionar')->group(function () {
                 Route::get('/planificacao/ambito', [PlanificacaoController::class, 'ambito'])->name('planificacao.ambito');
+                // Arquivo: programas de ensino e planos analíticos e quinzenais (ficheiros em pastas).
+                Route::prefix('planificacao/arquivo')->name('planificacao.arquivo.')->group(function () {
+                    Route::get('/documentos/{documento}/ficheiro', [ArquivoPlanificacaoController::class, 'download'])->name('ficheiro');
+                    Route::get('/documentos/{documento}/pre-visualizacao', [ArquivoPlanificacaoController::class, 'preVisualizacao'])->middleware('throttle:60,1')->name('pre-visualizacao');
+                    Route::post('/documentos/{documento}/enviar', [ArquivoPlanificacaoController::class, 'enviar'])->name('enviar');
+                    Route::put('/documentos/{documento}', [ArquivoPlanificacaoController::class, 'update'])->name('update');
+                    Route::delete('/documentos/{documento}', [ArquivoPlanificacaoController::class, 'destroy'])->name('destroy');
+                    Route::get('/{tipo}', [ArquivoPlanificacaoController::class, 'index'])->name('index');
+                    Route::post('/{tipo}', [ArquivoPlanificacaoController::class, 'store'])->name('store');
+                    Route::get('/{tipo}/pastas', [ArquivoPlanificacaoController::class, 'pastas'])->name('pastas.index');
+                    Route::get('/{tipo}/documentos', [ArquivoPlanificacaoController::class, 'lista'])->name('lista');
+                    Route::post('/{tipo}/pastas', [ArquivoPlanificacaoController::class, 'guardarPasta'])->name('pastas.store');
+                    Route::put('/{tipo}/pastas/{pasta}', [ArquivoPlanificacaoController::class, 'guardarPasta'])->whereNumber('pasta')->name('pastas.update');
+                    Route::delete('/{tipo}/pastas/{pasta}', [ArquivoPlanificacaoController::class, 'eliminarPasta'])->whereNumber('pasta')->name('pastas.destroy');
+                    Route::post('/{tipo}/recebidos/{envio}', [ArquivoPlanificacaoController::class, 'guardarRecebido'])->name('recebidos.store');
+                });
                 Route::post('/planificacoes/extrair', [PlanificacaoController::class, 'extrair'])->middleware('throttle:30,1')->name('planificacoes.extrair');
                 Route::get('/planificacoes/{planificacao}/ficheiro', [PlanificacaoController::class, 'ficheiro'])->name('planificacoes.ficheiro');
                 Route::post('/planificacoes/{planificacao}', [PlanificacaoController::class, 'update'])->name('planificacoes.update');
@@ -217,7 +236,11 @@ Route::prefix('v1')->group(function () {
             /*
             | Professores, turmas, disciplinas e atribuições.
             */
-            Route::get('/professores/opcoes-funcoes', [ProfessorController::class, 'opcoesFuncoes'])->middleware('permissao:professores.gerir')->name('professores.opcoes-funcoes');
+            Route::get('/professores/opcoes-funcoes', [ProfessorController::class, 'opcoesFuncoes'])->middleware('permissao:professores.gerir,atribuicoes.gerir')->name('professores.opcoes-funcoes');
+            // Menu Funções (coordenadores, delegados e directores de turma do ciclo).
+            Route::get('/funcoes-pedagogicas', [FuncaoPedagogicaController::class, 'index'])->middleware('permissao:atribuicoes.gerir')->name('funcoes-pedagogicas.index');
+            Route::post('/funcoes-pedagogicas', [FuncaoPedagogicaController::class, 'store'])->middleware('permissao:atribuicoes.gerir')->name('funcoes-pedagogicas.store');
+            Route::delete('/funcoes-pedagogicas/{funcao}', [FuncaoPedagogicaController::class, 'destroy'])->middleware('permissao:atribuicoes.gerir')->name('funcoes-pedagogicas.destroy');
             Route::apiResource('professores', ProfessorController::class)->only(['index', 'show'])->parameters(['professores' => 'professor'])->middleware('permissao:professores.ver');
             Route::apiResource('professores', ProfessorController::class)->only(['store', 'update', 'destroy'])->parameters(['professores' => 'professor'])->middleware('permissao:professores.gerir');
             Route::apiResource('turmas', TurmaController::class)->only(['index', 'show'])->middleware('permissao:turmas.ver');
@@ -252,6 +275,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/turma-disciplinas/{turma_disciplina}/aulas', [AulaController::class, 'store'])->name('aulas.store');
             Route::get('/turma-disciplinas/{turma_disciplina}/pauta', [PautaController::class, 'show'])->name('pauta.show');
             Route::put('/turma-disciplinas/{turma_disciplina}/pauta', [PautaController::class, 'update'])->name('pauta.update');
+            Route::get('/turma-disciplinas/{turma_disciplina}/dec', [PautaController::class, 'dec'])->name('dec.show');
+            Route::put('/turma-disciplinas/{turma_disciplina}/dec', [PautaController::class, 'guardarDec'])->name('dec.update');
+            Route::post('/turma-disciplinas/{turma_disciplina}/dec/importar', [PautaController::class, 'importarDec'])->middleware('throttle:30,1')->name('dec.importar');
             Route::get('/turma-disciplinas/{turma_disciplina}/frequencia', [FrequenciaController::class, 'show'])->name('frequencia.show');
 
             Route::apiResource('aulas', AulaController::class)->only(['show', 'update', 'destroy']);
@@ -282,6 +308,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('stock/artigos', ArtigoController::class)->only(['store', 'update', 'destroy'])->parameters(['artigos' => 'artigo'])->middleware('permissao:stock.gerir');
             Route::get('/financas/rubricas', [RubricaController::class, 'index'])->middleware('permissao:financas.ver,financas.gerir')->name('rubricas.index');
             Route::apiResource('financas/rubricas', RubricaController::class)->only(['store', 'update', 'destroy'])->parameters(['rubricas' => 'rubrica'])->middleware('permissao:financas.gerir');
+            Route::get('/rh/funcionarios/perfis', [FuncionarioController::class, 'perfis'])->middleware('permissao:funcionarios.gerir')->name('funcionarios.perfis');
             Route::get('/rh/funcionarios', [FuncionarioController::class, 'index'])->middleware('permissao:funcionarios.ver,funcionarios.gerir')->name('funcionarios.index');
             Route::apiResource('rh/funcionarios', FuncionarioController::class)->only(['store', 'update', 'destroy'])->parameters(['funcionarios' => 'funcionario'])->middleware('permissao:funcionarios.gerir');
             Route::get('/rh/vagas', [VagaController::class, 'index'])->middleware('permissao:rh.recrutamento')->name('vagas.index');
@@ -378,6 +405,15 @@ Route::prefix('v1')->group(function () {
             // Quem gere os exames ou os vigilantes escalados (verificado no ExameController).
             Route::get('/exames/{exame}/inscricoes', [ExameController::class, 'inscricoes'])->name('exames.inscricoes');
             Route::put('/exames/{exame}/resultados', [ExameController::class, 'resultados'])->name('exames.resultados');
+
+            // Processos individuais: pastas dos alunos, professores e funcionários e a subpasta de cada pessoa.
+            Route::prefix('processos-individuais')->group(function () {
+                Route::get('/documentos/{documento}/ficheiro', [ProcessoIndividualController::class, 'download'])->middleware('permissao:processos_individuais.ver,processos_individuais.gerir')->name('processos-individuais.ficheiro');
+                Route::delete('/documentos/{documento}', [ProcessoIndividualController::class, 'destroy'])->middleware('permissao:processos_individuais.gerir')->name('processos-individuais.documentos.destroy');
+                Route::get('/{tipo}', [ProcessoIndividualController::class, 'index'])->middleware('permissao:processos_individuais.ver,processos_individuais.gerir')->name('processos-individuais.index');
+                Route::get('/{tipo}/{pessoa}', [ProcessoIndividualController::class, 'show'])->whereNumber('pessoa')->middleware('permissao:processos_individuais.ver,processos_individuais.gerir')->name('processos-individuais.show');
+                Route::post('/{tipo}/{pessoa}/documentos', [ProcessoIndividualController::class, 'store'])->whereNumber('pessoa')->middleware('permissao:processos_individuais.gerir')->name('processos-individuais.documentos.store');
+            });
 
             Route::prefix('documentos')->middleware('permissao:documentos_partilhados.usar,documentos_partilhados.gerir')->group(function () {
                 Route::get('/', [DocumentoController::class, 'index'])->name('documentos.index');

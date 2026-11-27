@@ -87,7 +87,7 @@ class PlanificacaoController extends Controller
 
         $query = Planificacao::query()
             ->where('tipo', $tipo->value)
-            ->with(['disciplina:id,nome', 'anoLectivo:id,ano', 'professor.user:id,name', 'turmas:id,nome', 'pai:id,tipo,titulo,data_inicio,data_fim'])
+            ->with(['disciplina:id,nome', 'anoLectivo:id,ano', 'professor.user:id,name', 'turmas:id,nome', 'pai:id,tipo,titulo,data_inicio,data_fim', 'quinzenal:id,titulo,data_inicio,data_fim'])
             ->withCount('filhos')
             ->when($classesDoNivel !== null, fn ($q) => $q->whereIn('classe', $classesDoNivel ?: [0]))
             ->when($request->filled('classe'), fn ($q) => $q->where('classe', $request->integer('classe')))
@@ -165,6 +165,7 @@ class PlanificacaoController extends Controller
         return (new PlanificacaoResource($planificacao->load([
             'disciplina:id,nome', 'anoLectivo:id,ano', 'professor.user:id,name', 'turmas:id,nome', 'autor:id,name',
             'pai:id,tipo,titulo,data_inicio,data_fim', 'filhos:id,plano_pai_id,tipo,titulo,data,data_inicio',
+            'quinzenal:id,titulo,data_inicio,data_fim,pasta_id',
         ])))->completo();
     }
 }

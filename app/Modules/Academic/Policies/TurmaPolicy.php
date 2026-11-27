@@ -3,6 +3,7 @@
 namespace App\Modules\Academic\Policies;
 
 use App\Modules\Academic\Models\Turma;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Admissions\Enums\EstadoMatricula;
 use App\Modules\Identity\Models\User;
 
@@ -14,7 +15,7 @@ class TurmaPolicy
      */
     public function verHorario(User $user, Turma $turma): bool
     {
-        if ($user->temPermissao('horarios.ver', 'pedagogico.supervisionar')) {
+        if ($user->temPermissao('horarios.ver', 'pedagogico.supervisionar') && app(AmbitoPedagogico::class)->abrangeTurma($user, $turma, 'horarios.ver', 'pedagogico.supervisionar')) {
             return true;
         }
 

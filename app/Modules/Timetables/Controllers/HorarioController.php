@@ -5,6 +5,7 @@ namespace App\Modules\Timetables\Controllers;
 use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
 use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Students\Support\AlunoRepresentado;
 use App\Modules\Teachers\Models\Professor;
 use App\Modules\Timetables\Enums\DiaSemana;
@@ -35,8 +36,10 @@ class HorarioController extends Controller
     /**
      * Horário de um professor no ano lectivo corrente (consulta da gestão).
      */
-    public function professor(Professor $professor): JsonResponse
+    public function professor(Request $request, Professor $professor): JsonResponse
     {
+        abort_unless(app(AmbitoPedagogico::class)->abrangeProfessor($request->user(), $professor, 'horarios.ver'), Response::HTTP_FORBIDDEN, __('Este professor não está no seu âmbito.'));
+
         $ano = AnoLectivo::corrente();
 
         abort_if($ano === null, 404, __('Não existe ano lectivo activo.'));
@@ -75,8 +78,11 @@ class HorarioController extends Controller
 
     public function store(SaveHorarioRequest $request): JsonResponse
     {
+        $turmaDisciplina = TurmaDisciplina::query()->findOrFail($request->integer('turma_disciplina_id'));
+        $this->exigirAmbito($request, $turmaDisciplina);
+
         $horario = $this->horarios->alocar(
-            TurmaDisciplina::query()->findOrFail($request->integer('turma_disciplina_id')),
+            $turmaDisciplina,
             DiaSemana::from($request->integer('dia_semana')),
             TempoLectivo::query()->findOrFail($request->integer('tempo_lectivo_id')),
             $request->input('sala'),
@@ -90,6 +96,8 @@ class HorarioController extends Controller
      */
     public function update(SaveHorarioRequest $request, Horario $horario): JsonResponse
     {
+        $this->exigirAmbito($request, $horario->turmaDisciplina);
+
         $horario = $this->horarios->alocar(
             $horario->turmaDisciplina,
             $request->has('dia_semana') ? DiaSemana::from($request->integer('dia_semana')) : $horario->dia_semana,
@@ -101,10 +109,20 @@ class HorarioController extends Controller
         return response()->json(['data' => $this->horarios->formatarAula($horario)]);
     }
 
-    public function destroy(Horario $horario): Response
+    public function destroy(Request $request, Horario $horario): Response
     {
+        $this->exigirAmbito($request, $horario->turmaDisciplina);
+
         $horario->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * Quem gere horários com um âmbito (Director Adjunto Pedagógico de um ciclo) só os das turmas do ciclo.
+     */
+    private function exigirAmbito(Request $request, TurmaDisciplina $turmaDisciplina): void
+    {
+        abort_unless(app(AmbitoPedagogico::class)->abrangeClasse($request->user(), $turmaDisciplina->turma->classe, 'horarios.gerir'), Response::HTTP_FORBIDDEN, __('Esta turma não está no seu âmbito.'));
     }
 }

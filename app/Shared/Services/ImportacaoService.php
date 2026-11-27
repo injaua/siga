@@ -5,6 +5,7 @@ namespace App\Shared\Services;
 use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
 use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Admissions\Models\Matricula;
 use App\Modules\Audit\Services\AuditoriaService;
 use App\Modules\Grades\Enums\TipoNota;
@@ -56,7 +57,7 @@ class ImportacaoService
         ]],
         'notas' => ['titulo' => 'Notas (incluindo de anos anteriores)', 'permissoes' => ['pautas.validar'], 'colunas' => [
             'numero_matricula' => 'Número de matrícula*', 'ano' => 'Ano lectivo*', 'disciplina' => 'Disciplina*', 'trimestre' => 'Trimestre*',
-            'tipo' => 'Tipo (ACS/ACP/AT)*', 'numero' => 'Número', 'valor' => 'Nota*',
+            'tipo' => 'Tipo (ACS/AT)*', 'numero' => 'Número', 'valor' => 'Nota*',
         ]],
         'bens' => ['titulo' => 'Bens do inventário', 'permissoes' => ['inventario.gerir'], 'colunas' => [
             'codigo' => 'Código', 'nome' => 'Nome*', 'categoria' => 'Categoria', 'localizacao' => 'Localização', 'estado' => 'Estado*',
@@ -195,7 +196,7 @@ class ImportacaoService
             'notas' => [
                 'numero_matricula' => ['required', 'string', 'max:30'], 'ano' => ['required', 'integer', 'between:2000,2100'],
                 'disciplina' => ['required', 'string', 'max:255'], 'trimestre' => ['required', 'integer', 'between:1,3'],
-                'tipo' => ['required', Rule::enum(TipoNota::class)], 'numero' => ['nullable', 'integer', 'between:1,5'], 'valor' => ['required', 'numeric', 'between:0,20'],
+                'tipo' => ['required', Rule::enum(TipoNota::class)->only(TipoNota::lancaveis())], 'numero' => ['nullable', 'integer', 'between:1,5'], 'valor' => ['required', 'numeric', 'between:0,20'],
             ],
         };
 
@@ -210,7 +211,8 @@ class ImportacaoService
 
     private function chaveDaColuna(string $tipo, string $titulo): ?string
     {
-        $normalizar = fn (string $texto) => Str::slug(str_replace(['*', '(M/F)'], '', $texto), '_');
+        // Sem o texto entre parênteses: "Tipo (ACS/AT)*" e o antigo "Tipo (ACS/ACP/AT)*" são a mesma coluna.
+        $normalizar = fn (string $texto) => Str::slug(preg_replace('/\s*\([^)]*\)/', '', str_replace('*', '', $texto)), '_');
         $alvo = $normalizar($titulo);
 
         foreach (self::TIPOS[$tipo]['colunas'] as $chave => $rotulo) {
@@ -264,9 +266,17 @@ class ImportacaoService
         $turmaDisciplina = TurmaDisciplina::query()->where('turma_id', $matricula->turma_id)
             ->whereHas('disciplina', fn ($q) => $q->where('nome', $dados['disciplina'])->orWhere('codigo', $dados['disciplina']))->first();
 
-        return $turmaDisciplina === null
-            ? __('A disciplina :disciplina não existe na turma do aluno em :ano.', ['disciplina' => $dados['disciplina'], 'ano' => $dados['ano']])
-            : ['aluno_id' => $aluno->id, 'turma_disciplina_id' => $turmaDisciplina->id];
+        if ($turmaDisciplina === null) {
+            return __('A disciplina :disciplina não existe na turma do aluno em :ano.', ['disciplina' => $dados['disciplina'], 'ano' => $dados['ano']]);
+        }
+
+        // Quem valida pautas com âmbito pedagógico (Director Adjunto de um ciclo) só importa notas das classes do âmbito.
+        $user = auth()->user();
+        if ($user !== null && ! app(AmbitoPedagogico::class)->abrangeClasse($user, $matricula->turma->classe, 'pautas.validar', 'dados.importar_exportar')) {
+            return __('A turma do aluno (:n.ª classe) não está no seu âmbito.', ['n' => $matricula->turma->classe]);
+        }
+
+        return ['aluno_id' => $aluno->id, 'turma_disciplina_id' => $turmaDisciplina->id];
     }
 
     private function turma(string $nome): ?Turma

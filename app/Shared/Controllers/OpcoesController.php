@@ -52,7 +52,7 @@ class OpcoesController extends Controller
             'ano_lectivo' => $ano ? ['id' => $ano->id, 'ano' => $ano->ano] : null,
             // Níveis de ensino da escola, com os ciclos e as classes (vazio = todas as classes).
             'ensino' => $ensino->paraApresentar(),
-            'tipos_nota' => array_map(fn (TipoNota $tipo) => ['value' => $tipo->value, 'label' => $tipo->label()], TipoNota::cases()),
+            'tipos_nota' => array_map(fn (TipoNota $tipo) => ['value' => $tipo->value, 'label' => $tipo->label()], TipoNota::lancaveis()),
             'estados_presenca' => array_map(fn (EstadoPresenca $estado) => ['value' => $estado->value, 'label' => $estado->label()], EstadoPresenca::cases()),
             'estados_matricula' => array_map(fn (EstadoMatricula $estado) => ['value' => $estado->value, 'label' => ucfirst($estado->value)], EstadoMatricula::cases()),
             'turnos' => array_map(fn (Turno $turno) => ['value' => $turno->value, 'label' => $turno->value], Turno::cases()),

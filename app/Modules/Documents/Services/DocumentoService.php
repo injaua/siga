@@ -2,6 +2,7 @@
 
 namespace App\Modules\Documents\Services;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Audit\Services\AuditoriaService;
 use App\Modules\Documents\Models\Documento;
 use App\Modules\Documents\Models\EnvioDocumento;
@@ -129,6 +130,8 @@ class DocumentoService
             ->where('entidade_id', $this->contexto->id())
             ->where('ativo', true)
             ->whereKeyNot($remetente->id)
+            // Com âmbito pedagógico, os envios (também a perfis inteiros) chegam só às pessoas do âmbito.
+            ->tap(fn (Builder $query) => app(AmbitoPedagogico::class)->filtrarUtilizadores($query, $remetente))
             ->where(fn (Builder $query) => $query
                 ->whereIn('id', $utilizadores ?: [0])
                 ->orWhereHas('perfis', fn (Builder $perfil) => $perfil->whereIn('perfis.id', $perfis ?: [0])))

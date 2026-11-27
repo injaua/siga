@@ -25,6 +25,12 @@ onMounted(async () => {
 
 const identidade = computed(() => escola.value?.identidade ?? auth.identidade);
 
+/** Escolas com a pré-inscrição online aberta: a da página, ou as da plataforma. */
+const inscricoesAbertas = computed(() => {
+    if (escola.value?.inscricao) return escola.value.inscricao.abertas ? [{ nome: escola.value.escola, codigo: escola.value.inscricao.codigo }] : [];
+    return escola.value?.escolas_inscricao ?? [];
+});
+
 const localizacao = computed(() => [escola.value?.zip, escola.value?.distrito, escola.value?.provincia].filter(Boolean).join(', '));
 
 const perfis = [
@@ -74,6 +80,12 @@ const funcionalidades = [
                                 <Icon :name="auth.user ? 'home' : 'lock'" :size="18" />
                                 {{ auth.user ? $t('Ir para o painel') : $t('Entrar na área reservada') }}
                             </RouterLink>
+                            <RouterLink v-if="inscricoesAbertas.length === 1" :to="{ name: 'inscricao', params: { escola: inscricoesAbertas[0].codigo } }" class="btn btn-warning btn-lg fw-semibold px-4 flex-grow-1 flex-sm-grow-0">
+                                <Icon name="edit" :size="18" /> {{ $t('Fazer pré-inscrição') }}
+                            </RouterLink>
+                            <a v-else-if="inscricoesAbertas.length > 1" href="#pre-inscricao" class="btn btn-warning btn-lg fw-semibold px-4 flex-grow-1 flex-sm-grow-0">
+                                <Icon name="edit" :size="18" /> {{ $t('Fazer pré-inscrição') }}
+                            </a>
                             <a href="#perfis" class="btn btn-outline-light btn-lg px-4 flex-grow-1 flex-sm-grow-0">{{ $t('Saber mais') }}</a>
                         </div>
                     </div>
@@ -106,6 +118,23 @@ const funcionalidades = [
         </header>
 
         <main class="flex-grow-1">
+            <section v-if="inscricoesAbertas.length" id="pre-inscricao" class="border-bottom bg-warning-subtle">
+                <div class="container py-4">
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <div class="icon-circle bg-surface border text-primary"><Icon name="edit" :size="20" /></div>
+                        <div class="me-auto">
+                            <h2 class="h6 fw-semibold mb-1">{{ $t('Pré-inscrições abertas') }}</h2>
+                            <p class="small text-body-secondary mb-0">{{ $t('Inscreva o seu educando online e acompanhe a decisão da escola com o código que recebe no fim.') }}</p>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <RouterLink v-for="item in inscricoesAbertas" :key="item.codigo" :to="{ name: 'inscricao', params: { escola: item.codigo } }" class="btn btn-primary">
+                                {{ inscricoesAbertas.length > 1 ? item.nome : $t('Fazer pré-inscrição') }} <Icon name="arrow" :size="16" />
+                            </RouterLink>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
             <section id="perfis" class="container py-5">
                 <h2 class="h4 fw-semibold text-center mb-2">{{ $t('Uma plataforma para toda a comunidade escolar') }}</h2>
                 <p class="text-body-secondary text-center mb-5">{{ $t('Cada perfil tem acesso às ferramentas de que precisa.') }}</p>

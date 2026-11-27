@@ -38,7 +38,7 @@ function valor(indicador) {
         <div class="card-header bg-surface d-flex align-items-center gap-2 py-3">
             <Icon :name="bloco.icon" :size="18" class="text-primary" />
             <h2 class="h6 fw-semibold mb-0 flex-grow-1">{{ bloco.titulo }}</h2>
-            <RouterLink v-if="bloco.rota" :to="{ name: bloco.rota, query: bloco.query ?? {} }" class="small text-decoration-none">{{ $t('Abrir') }} →</RouterLink>
+            <RouterLink v-if="bloco.rota" :to="{ name: bloco.rota, params: bloco.params ?? {}, query: bloco.query ?? {} }" class="small text-decoration-none">{{ $t('Abrir') }} →</RouterLink>
         </div>
         <div class="card-body d-grid gap-3 align-content-start">
             <div v-if="bloco.indicadores?.length" class="row g-2">

@@ -78,7 +78,9 @@ class EstatisticaOficialService
     {
         $linhas = $this->matriculas($ano)->groupBy(fn (Matricula $m) => $m->turma->classe)->sortKeys()->map(function (Collection $grupo, int $classe) {
             $activas = $grupo->filter(fn (Matricula $m) => $m->estado === EstadoMatricula::Activa);
-            $situacoes = $activas->map(fn (Matricula $m) => ['sexo' => $m->aluno->sexo, 'situacao' => $this->avaliacoes->boletim($m->aluno, $m)['situacao']]);
+            // Situações calculadas turma a turma (as notas de cada turma lidas de uma vez).
+            $porTurma = $activas->pluck('turma')->unique('id')->mapWithKeys(fn ($turma) => [$turma->id => $this->avaliacoes->situacoesDaTurma($turma)]);
+            $situacoes = $activas->map(fn (Matricula $m) => ['sexo' => $m->aluno->sexo, 'situacao' => $porTurma[$m->turma_id][$m->aluno_id]['situacao'] ?? null]);
             $aprovados = $situacoes->where('situacao', 'Transita');
             $reprovados = $situacoes->where('situacao', 'Não Transita');
             $avaliados = $aprovados->count() + $reprovados->count();

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Examinations\Controllers;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Examinations\Models\Exame;
 use App\Modules\Examinations\Models\InscricaoExame;
 use App\Modules\Examinations\Requests\ExameRequest;
@@ -30,6 +31,8 @@ class ExameController extends Controller
             ->with(['disciplina:id,nome', 'vigilantes.user:id,name'])
             ->withCount('inscricoes')
             ->when(! $user->temPermissao('exames.ver', 'exames.gerir'), fn ($query) => $query->whereHas('vigilantes', fn ($v) => $v->whereKey($user->professor?->id ?? 0)))
+            // Com âmbito pedagógico, só os exames das classes (e disciplina) do âmbito.
+            ->tap(fn ($query) => app(AmbitoPedagogico::class)->filtrarPorClasseEDisciplina($query, $user, 'exames.ver', 'exames.gerir'))
             ->when($request->filled('classe'), fn ($query) => $query->where('classe', $request->integer('classe')))
             ->when($request->filled('epoca'), fn ($query) => $query->where('epoca', $request->string('epoca')))
             ->when($request->filled('estado'), fn ($query) => $query->where('estado', $request->string('estado')))
@@ -42,23 +45,32 @@ class ExameController extends Controller
 
     public function store(ExameRequest $request): RegistoResource
     {
+        $this->exigirClasse($request, (int) $request->validated('classe'));
+
         return $this->resposta($this->exames->guardar($request->safe()->except('vigilantes'), $request->validated('vigilantes', [])));
     }
 
     public function update(ExameRequest $request, Exame $exame): RegistoResource
     {
+        $this->exigirClasse($request, $exame->classe);
+        $this->exigirClasse($request, (int) $request->validated('classe'));
+
         return $this->resposta($this->exames->guardar($request->safe()->except('vigilantes'), $request->validated('vigilantes', $exame->vigilantes()->pluck('professores.id')->all()), $exame));
     }
 
-    public function destroy(Exame $exame): Response
+    public function destroy(Request $request, Exame $exame): Response
     {
+        $this->exigirClasse($request, $exame->classe);
+
         $exame->delete();
 
         return response()->noContent();
     }
 
-    public function inscrever(Exame $exame): JsonResponse
+    public function inscrever(Request $request, Exame $exame): JsonResponse
     {
+        $this->exigirClasse($request, $exame->classe);
+
         return response()->json(['data' => ['inscritos' => $this->exames->inscreverAlunos($exame), 'total' => $exame->inscricoes()->count()]]);
     }
 
@@ -101,5 +113,13 @@ class ExameController extends Controller
     private function resposta(Exame $exame): RegistoResource
     {
         return new RegistoResource($exame->load(['disciplina:id,nome', 'vigilantes.user:id,name'])->loadCount('inscricoes'));
+    }
+
+    /**
+     * Quem gere exames com âmbito pedagógico (Director Adjunto de um ciclo) só os das classes do ciclo.
+     */
+    private function exigirClasse(Request $request, int $classe): void
+    {
+        abort_unless(app(AmbitoPedagogico::class)->abrangeClasse($request->user(), $classe, 'exames.gerir'), 403, __('A :n.ª classe não está no seu âmbito.', ['n' => $classe]));
     }
 }

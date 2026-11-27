@@ -66,7 +66,7 @@ class DatabaseSeeder extends Seeder
     ];
 
     /**
-     * Tempos lectivos semanais por disciplina nas turmas de demonstração.
+     * Tempos lectivos semanais por disciplina nas turmas de demonstração (30: 6 tempos × 5 dias).
      *
      * @var array<string, int>
      */
@@ -74,8 +74,8 @@ class DatabaseSeeder extends Seeder
         'Português' => 4,
         'Inglês' => 3,
         'Matemática' => 4,
-        'Física' => 3,
-        'Química' => 3,
+        'Física' => 2,
+        'Química' => 2,
         'Biologia' => 3,
         'Geografia' => 2,
         'História' => 2,
@@ -86,13 +86,15 @@ class DatabaseSeeder extends Seeder
     ];
 
     /**
-     * Início, número de tempos e posição do intervalo grande de cada turno (tempos de 45 min).
+     * Início, número de tempos e posição do intervalo grande de cada turno (tempos de 45 min):
+     * curso diurno (manhã e tarde) com 6 tempos e nocturno com 5. Para a escola em escala (500
+     * alunos por classe), corra depois EscolaDemonstracaoEscalaSeeder.
      *
      * @var array<string, array{inicio: string, tempos: int, intervalo_apos: int}>
      */
     private const TURNOS = [
-        'Manhã' => ['inicio' => '07:00', 'tempos' => 7, 'intervalo_apos' => 3],
-        'Tarde' => ['inicio' => '12:30', 'tempos' => 7, 'intervalo_apos' => 3],
+        'Manhã' => ['inicio' => '07:00', 'tempos' => 6, 'intervalo_apos' => 3],
+        'Tarde' => ['inicio' => '12:30', 'tempos' => 6, 'intervalo_apos' => 3],
         'Noite' => ['inicio' => '17:45', 'tempos' => 5, 'intervalo_apos' => 2],
     ];
 
@@ -322,6 +324,7 @@ class DatabaseSeeder extends Seeder
                 'especialidade' => $disciplina,
                 'contacto' => fake()->numerify('84#######'),
             ]);
+            $professores[$disciplina]->disciplinas()->attach(Disciplina::query()->where('nome', $disciplina)->value('id'));
         }
 
         return $professores;

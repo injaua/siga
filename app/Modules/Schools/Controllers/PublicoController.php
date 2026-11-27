@@ -36,6 +36,8 @@ class PublicoController extends Controller
                 'director' => null,
                 'ano_lectivo' => null,
                 'trimestre_actual' => null,
+                'inscricao' => null,
+                'escolas_inscricao' => $this->escolasComInscricoesAbertas(),
             ]]);
         }
 
@@ -54,8 +56,29 @@ class PublicoController extends Controller
                 'director' => $config['escola_director'],
                 'ano_lectivo' => $ano?->ano,
                 'trimestre_actual' => (int) $config['trimestre_actual'],
+                'inscricao' => [
+                    'codigo' => $escola->codigo ?? (string) $escola->id,
+                    'abertas' => $config['inscricoes_abertas'] === '1',
+                ],
             ]]);
         });
+    }
+
+    /**
+     * Escolas com a pré-inscrição online aberta, para a página geral da plataforma.
+     *
+     * @return list<array{nome: string, codigo: string}>
+     */
+    private function escolasComInscricoesAbertas(): array
+    {
+        $abertas = Configuracao::query()->withoutGlobalScope('escola')
+            ->where('chave', 'inscricoes_abertas')->where('valor', '1')
+            ->pluck('escola_id');
+
+        return Entidade::query()->escolas()->where('activo', true)->whereIn('id', $abertas)
+            ->orderBy('nome')->get(['id', 'nome', 'codigo'])
+            ->map(fn (Entidade $escola) => ['nome' => $escola->nome, 'codigo' => $escola->codigo ?? (string) $escola->id])
+            ->values()->all();
     }
 
     private function escola(Request $request): ?Entidade

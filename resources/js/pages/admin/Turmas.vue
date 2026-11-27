@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../api';
+import FiltroActivo from '../../components/FiltroActivo.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import Field from '../../components/Field.vue';
 import Icon from '../../components/Icon.vue';
@@ -32,8 +34,13 @@ const filtros = computed(() =>
     ]),
 );
 
+/** Classes indicadas no endereço (?classes=8,9), por exemplo a partir do menu de uma função. */
+const route = useRoute();
+const classesFiltro = computed(() => (route.query.classes ? String(route.query.classes).split(',').map(Number) : null));
+
 const visiveis = computed(() =>
     itens.value.filter((turma) => {
+        if (classesFiltro.value && !classesFiltro.value.includes(turma.classe)) return false;
         if (!filtroEnsino.value) return true;
         const [nivel, ciclo] = filtroEnsino.value.split(':');
         return turma.ensino?.nivel === nivel && (!ciclo || turma.ensino?.ciclo === Number(ciclo));
@@ -98,6 +105,8 @@ const turnos = computed(() => ['Manhã', 'Tarde', 'Noite'].map((turno) => ({ val
         </select>
         <button v-if="auth.pode('turmas.gerir')" class="btn btn-primary" :disabled="!anoId" @click="nova"><Icon name="plus" :size="16" /> {{ $t('Nova turma') }}</button>
     </PageHeader>
+
+    <FiltroActivo v-if="classesFiltro" :texto="$t('Só as turmas da {classes}.ª classe.', { classes: classesFiltro.join('.ª, ') })" :limpar="{ name: 'turmas' }" />
 
     <div v-if="!anoId" class="card">
         <EmptyState :message="$t('Não há ano lectivo activo. Crie e active um ano lectivo primeiro.')" />

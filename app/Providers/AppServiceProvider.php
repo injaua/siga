@@ -71,6 +71,7 @@ use App\Modules\HumanResources\Models\Vaga;
 use App\Modules\Identity\Models\Perfil;
 use App\Modules\Identity\Models\Permissao;
 use App\Modules\Identity\Models\User;
+use App\Modules\IndividualRecords\Models\DocumentoProcessoIndividual;
 use App\Modules\Integrations\Models\Integracao;
 use App\Modules\Inventory\Models\Bem;
 use App\Modules\Inventory\Models\OcorrenciaBem;
@@ -86,7 +87,9 @@ use App\Modules\OfficialDocuments\Models\DocumentoOficial;
 use App\Modules\OfficialDocuments\Models\ModeloDocumento;
 use App\Modules\OfficialDocuments\Models\PedidoDocumento;
 use App\Modules\Organizations\Models\Entidade;
+use App\Modules\Planning\Models\DocumentoPlanificacao;
 use App\Modules\Planning\Models\FuncaoPedagogica;
+use App\Modules\Planning\Models\PastaPlanificacao;
 use App\Modules\Planning\Models\Planificacao;
 use App\Modules\Planning\Services\AmbitoPlanificacao;
 use App\Modules\Schools\Models\Configuracao;
@@ -132,6 +135,9 @@ class AppServiceProvider extends ServiceProvider
         'documento_oficial' => DocumentoOficial::class,
         'pagamento_online' => PagamentoOnline::class,
         'pre_inscricao' => PreInscricao::class,
+        'documento_processo_individual' => DocumentoProcessoIndividual::class,
+        'documento_planificacao' => DocumentoPlanificacao::class,
+        'pasta_planificacao' => PastaPlanificacao::class,
         'documento_pre_inscricao' => DocumentoPreInscricao::class,
         'ocorrencia' => Ocorrencia::class,
         'ficha_saude' => FichaSaude::class,

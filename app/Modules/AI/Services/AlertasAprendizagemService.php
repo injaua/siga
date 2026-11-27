@@ -4,8 +4,10 @@ namespace App\Modules\AI\Services;
 
 use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
-use App\Modules\Academic\Models\TurmaDisciplina;
-use App\Modules\Attendance\Services\FrequenciaService;
+use App\Modules\Admissions\Models\Matricula;
+use App\Modules\Attendance\Enums\EstadoPresenca;
+use App\Modules\Attendance\Models\Presenca;
+use App\Modules\Grades\Models\Nota;
 use App\Modules\Grades\Services\AvaliacaoService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -27,7 +29,6 @@ class AlertasAprendizagemService
 
     public function __construct(
         private readonly AvaliacaoService $avaliacao,
-        private readonly FrequenciaService $frequencia,
     ) {}
 
     /**
@@ -37,17 +38,45 @@ class AlertasAprendizagemService
      */
     public function turma(Turma $turma, int $trimestre): array
     {
-        $turmaDisciplinas = $turma->turmaDisciplinas()->with('disciplina')->get()
-            ->each(fn (TurmaDisciplina $td) => $td->setRelation('turma', $turma))
-            ->sortBy('disciplina.nome');
+        $turmaDisciplinas = $turma->turmaDisciplinas()->with('disciplina')->get()->sortBy('disciplina.nome');
+        $ids = $turmaDisciplinas->modelKeys();
 
-        $alunos = [];
+        // Tudo de uma vez por turma (alunos, notas e faltas), em vez de disciplina a disciplina.
+        $matriculas = $turma->matriculasActivas()->with('aluno.user:id,name')->get();
+        $alunoIds = $matriculas->pluck('aluno_id')->all();
+        $trimestres = $trimestre >= 1 && $trimestre <= 3 ? [$trimestre] : AvaliacaoService::TRIMESTRES;
+        $notas = Nota::query()->whereIn('turma_disciplina_id', $ids ?: [0])->whereIn('trimestre', $trimestres)->whereIn('aluno_id', $alunoIds ?: [0])
+            ->get()->groupBy(['turma_disciplina_id', 'aluno_id', 'trimestre']);
+        $faltas = Presenca::query()->join('aulas', 'aulas.id', '=', 'presencas.aula_id')
+            ->whereIn('aulas.turma_disciplina_id', $ids ?: [0])->where('presencas.status', EstadoPresenca::Falta->value)
+            ->selectRaw('presencas.aluno_id, count(*) as total')->groupBy('presencas.aluno_id')->pluck('total', 'presencas.aluno_id');
+
+        $alunos = $matriculas->mapWithKeys(fn (Matricula $matricula) => [$matricula->aluno_id => [
+            'aluno_id' => $matricula->aluno_id, 'nome' => $matricula->aluno->user->name, 'notas' => [], 'negativas' => [],
+            'faltas' => (int) ($faltas[$matricula->aluno_id] ?? 0),
+        ]])->all();
         $disciplinas = [];
 
         foreach ($turmaDisciplinas as $turmaDisciplina) {
             $nome = $turmaDisciplina->disciplina->nome;
-            $notas = $this->notas($turmaDisciplina, $trimestre);
-            $avaliadas = array_filter($notas, fn (?float $nota) => $nota !== null);
+            $avaliadas = [];
+
+            foreach ($alunoIds as $alunoId) {
+                // Nota do aluno: MT do trimestre ou, com trimestre 0, a média das MT disponíveis.
+                $mts = array_map(fn (int $t) => $this->avaliacao->mediaTrimestral(collect($notas->get($turmaDisciplina->id)?->get($alunoId)?->get($t) ?? []))['mt'], $trimestres);
+                $nota = $this->avaliacao->mediaFrequencia($mts);
+
+                if ($nota === null) {
+                    continue;
+                }
+
+                $avaliadas[] = $nota;
+                $alunos[$alunoId]['notas'][] = $nota;
+
+                if ($nota < AvaliacaoService::NOTA_MINIMA_POSITIVA) {
+                    $alunos[$alunoId]['negativas'][] = $nome;
+                }
+            }
 
             $disciplinas[] = [
                 'disciplina' => $nome,
@@ -55,21 +84,6 @@ class AlertasAprendizagemService
                 'positivas' => count(array_filter($avaliadas, fn (float $nota) => $nota >= AvaliacaoService::NOTA_MINIMA_POSITIVA)),
                 'avaliados' => count($avaliadas),
             ];
-
-            foreach ($this->frequencia->mapaFrequencia($turmaDisciplina)['alunos'] as $linha) {
-                $alunos[$linha['aluno_id']] ??= ['aluno_id' => $linha['aluno_id'], 'nome' => $linha['nome'], 'notas' => [], 'negativas' => [], 'faltas' => 0];
-                $alunos[$linha['aluno_id']]['faltas'] += $linha['faltas'];
-            }
-
-            foreach ($notas as $alunoId => $nota) {
-                if ($nota !== null && isset($alunos[$alunoId])) {
-                    $alunos[$alunoId]['notas'][] = $nota;
-
-                    if ($nota < AvaliacaoService::NOTA_MINIMA_POSITIVA) {
-                        $alunos[$alunoId]['negativas'][] = $nome;
-                    }
-                }
-            }
         }
 
         $lista = collect($alunos)->sortBy(fn (array $aluno) => Str::ascii($aluno['nome']))->values()
@@ -115,24 +129,5 @@ class AlertasAprendizagemService
         }
 
         return null;
-    }
-
-    /**
-     * Nota de cada aluno: MT do trimestre ou, com trimestre 0, a média das MT disponíveis.
-     *
-     * @return array<int, float|null>
-     */
-    private function notas(TurmaDisciplina $turmaDisciplina, int $trimestre): array
-    {
-        $trimestres = $trimestre >= 1 && $trimestre <= 3 ? [$trimestre] : AvaliacaoService::TRIMESTRES;
-        $mts = [];
-
-        foreach ($trimestres as $t) {
-            foreach ($this->avaliacao->pauta($turmaDisciplina, $t) as $linha) {
-                $mts[$linha['aluno_id']][] = $linha['mt'] ?? null;
-            }
-        }
-
-        return array_map(fn (array $valores) => $this->avaliacao->mediaFrequencia($valores), $mts);
     }
 }

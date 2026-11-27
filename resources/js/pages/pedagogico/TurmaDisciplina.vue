@@ -10,7 +10,7 @@ import Modal from '../../components/Modal.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import Tabs from '../../components/Tabs.vue';
 import MapaFrequencia from '../../components/pedagogico/MapaFrequencia.vue';
-import PautaEditor from '../../components/pedagogico/PautaEditor.vue';
+import DecEditor from '../../components/pedagogico/DecEditor.vue';
 import { useForm } from '../../composables/useForm';
 import Spinner from '../../components/Spinner.vue';
 import { t } from '../../i18n';
@@ -21,7 +21,8 @@ import { formatDate, hoje } from '../../utils';
 const route = useRoute();
 const router = useRouter();
 const td = ref(null);
-const tab = ref(route.query.tab ?? 'aulas');
+// "pauta" era o nome antigo do separador do DEC (endereços guardados continuam a funcionar).
+const tab = ref(route.query.tab === 'pauta' ? 'dec' : (route.query.tab ?? 'aulas'));
 const modal = ref(false);
 const { campos, errors, processing, reset, submit } = useForm();
 
@@ -31,7 +32,7 @@ const podeAcompanhar = computed(() => ehProfessor.value || auth.pode('pedagogico
 const tabs = computed(() => {
     const lista = [{ value: 'aulas', label: t('Aulas'), count: td.value?.aulas.length }];
     if (podeAcompanhar.value) {
-        lista.push({ value: 'pauta', label: t('Pauta / Notas') }, { value: 'frequencia', label: t('Frequência') });
+        lista.push({ value: 'dec', label: 'DEC' }, { value: 'frequencia', label: t('Frequência') });
     }
     return lista;
 });
@@ -107,7 +108,7 @@ const voltar = computed(() => (auth.isGestao ? { name: 'turma', params: { id: td
             </ol>
         </div>
 
-        <PautaEditor v-else-if="tab === 'pauta'" :turma-disciplina-id="td.id" />
+        <DecEditor v-else-if="tab === 'dec'" :turma-disciplina-id="td.id" />
         <MapaFrequencia v-else-if="tab === 'frequencia'" :turma-disciplina-id="td.id" />
 
         <Modal v-if="modal" :title="$t('Nova aula')" @close="modal = false">

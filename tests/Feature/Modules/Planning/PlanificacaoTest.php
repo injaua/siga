@@ -9,6 +9,7 @@ use App\Modules\Academic\Models\TurmaDisciplina;
 use App\Modules\Identity\Models\Perfil;
 use App\Modules\Identity\Models\Permissao;
 use App\Modules\Identity\Models\User;
+use App\Modules\Planning\Models\DocumentoPlanificacao;
 use App\Modules\Planning\Models\FuncaoPedagogica as Funcao;
 use App\Modules\Planning\Models\Planificacao;
 use App\Modules\Teachers\Models\Professor;
@@ -20,8 +21,9 @@ use Tests\TestCase;
 use ZipArchive;
 
 /**
- * Planificação pedagógica: cada perfil vê e elabora os documentos do seu âmbito, o plano de aula
- * é do professor e subordina-se ao plano quinzenal, e os documentos lêem-se de Word ou PDF.
+ * Planificação pedagógica: cada perfil vê os documentos do seu âmbito, o plano de aula é do
+ * professor (elaborado no editor) e os documentos lêem-se de Word ou PDF. Os programas de ensino e
+ * os planos analíticos e quinzenais são ficheiros do arquivo (ArquivoPlanificacaoTest).
  */
 class PlanificacaoTest extends TestCase
 {
@@ -70,25 +72,18 @@ class PlanificacaoTest extends TestCase
         return $user;
     }
 
-    public function test_subject_delegate_elaborates_documents_of_their_subject_only(): void
+    public function test_syllabus_and_analytic_and_fortnightly_plans_are_no_longer_written_in_the_editor(): void
     {
         $this->actingAs($this->delegado($this->disciplina));
 
-        $this->postJson('/api/v1/planificacoes', $this->analitico())
-            ->assertCreated()
-            ->assertJsonPath('data.ensino.ciclo_label', 'II Ciclo')
-            ->assertJsonPath('data.linhas.0.unidade_tematica', 'Genética')
-            ->assertJsonPath('data.linhas.0.sugestoes_material', '')
-            ->assertJsonMissingPath('data.linhas.0.coluna_inexistente')
-            ->assertJsonPath('data.titulo_documento.0', 'PLANO ANALÍTICO DA DISCIPLINA DE '.mb_strtoupper($this->disciplina->nome))
-            ->assertJsonPath('data.titulo_documento.1', '10ª CLASSE, II TRIMESTRE, 2026');
-
-        $this->postJson('/api/v1/planificacoes', $this->analitico(['disciplina_id' => $this->outraDisciplina->id]))
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('disciplina_id');
+        foreach (['programa', 'analitico', 'quinzenal'] as $tipo) {
+            $this->postJson('/api/v1/planificacoes', $this->analitico(['tipo' => $tipo]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('tipo');
+        }
     }
 
-    public function test_teachers_see_and_elaborate_plans_of_what_they_teach_but_not_the_syllabus(): void
+    public function test_teachers_see_the_structured_plans_of_what_they_teach(): void
     {
         $doProfessor = Planificacao::factory()->create(['classe' => 10, 'disciplina_id' => $this->disciplina->id]);
         Planificacao::factory()->create(['classe' => 10, 'disciplina_id' => $this->outraDisciplina->id]);
@@ -100,11 +95,8 @@ class PlanificacaoTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $doProfessor->id);
 
-        $this->postJson('/api/v1/planificacoes', $this->analitico(['tipo' => 'quinzenal', 'data_inicio' => '2026-05-04', 'data_fim' => '2026-05-15', 'linhas' => []]))
-            ->assertCreated();
-
-        $this->postJson('/api/v1/planificacoes', $this->analitico(['tipo' => 'programa', 'trimestre' => null]))
-            ->assertUnprocessable();
+        $this->getJson("/api/v1/planificacoes/{$doProfessor->id}")->assertOk();
+        $this->deleteJson("/api/v1/planificacoes/{$doProfessor->id}")->assertForbidden();
     }
 
     public function test_cycle_coordinator_sees_the_classes_of_their_cycle_and_the_direction_sees_everything(): void
@@ -126,25 +118,26 @@ class PlanificacaoTest extends TestCase
             ->assertJsonCount(1, 'data');
     }
 
-    public function test_lesson_plan_belongs_to_the_teacher_and_to_a_fortnightly_plan_of_the_period(): void
+    public function test_lesson_plans_belong_to_the_teacher_who_wrote_them(): void
     {
-        $quinzenal = Planificacao::factory()->quinzenal('2026-05-04')->create(['classe' => 10, 'disciplina_id' => $this->disciplina->id, 'trimestre' => 2]);
+        $quinzenal = (new DocumentoPlanificacao)->forceFill([
+            'escola_id' => $this->disciplina->escola_id, 'tipo' => 'quinzenal', 'classe' => 10, 'disciplina_id' => $this->disciplina->id, 'trimestre' => 2,
+            'data_inicio' => '2026-05-04', 'data_fim' => '2026-05-15', 'titulo' => 'Quinzenal', 'ficheiro_path' => 'x.pdf', 'nome_original' => 'x.pdf',
+        ]);
+        $quinzenal->save();
         $alheia = Turma::factory()->create(['ano_lectivo_id' => $this->turmaDisciplina->turma->ano_lectivo_id, 'classe' => 10]);
         $daTurmaAlheia = TurmaDisciplina::factory()->create(['turma_id' => $alheia->id, 'disciplina_id' => $this->disciplina->id]);
         $plano = [
-            'tipo' => 'aula', 'plano_pai_id' => $quinzenal->id, 'data' => '2026-05-06', 'hora_inicio' => '07:30', 'duracao' => 45,
+            'tipo' => 'aula', 'documento_quinzenal_id' => $quinzenal->id, 'data' => '2026-05-06', 'hora_inicio' => '07:30', 'duracao' => 45,
             'turma_ids' => [$this->turmaDisciplina->turma_id], 'campos' => ['tema' => 'Leis de Mendel'],
             'linhas' => [['funcao_didactica' => 'Introdução e motivação', 'tempo' => '5 min']],
         ];
         $this->actingAs($this->professor->user);
 
-        $this->postJson('/api/v1/planificacoes', [...$plano, 'data' => '2026-05-20'])->assertUnprocessable()->assertJsonValidationErrors('data');
         $this->postJson('/api/v1/planificacoes', [...$plano, 'turma_ids' => [$alheia->id]])->assertUnprocessable()->assertJsonValidationErrors('turma_ids');
 
         $id = $this->postJson('/api/v1/planificacoes', $plano)
             ->assertCreated()
-            ->assertJsonPath('data.classe', 10)
-            ->assertJsonPath('data.disciplina_id', $this->disciplina->id)
             ->assertJsonPath('data.turmas.0.id', $this->turmaDisciplina->turma_id)
             ->assertJsonPath('data.titulo', "Plano de aula de {$this->disciplina->nome} — Leis de Mendel")
             ->json('data.id');
@@ -154,11 +147,9 @@ class PlanificacaoTest extends TestCase
         $this->actingAs($colega->user)->getJson("/api/v1/planificacoes/{$id}")->assertForbidden();
         $this->actingAs($this->delegado($this->disciplina))->getJson("/api/v1/planificacoes/{$id}")->assertOk();
         $this->actingAs($this->delegado($this->disciplina))->postJson("/api/v1/planificacoes/{$id}", $plano)->assertForbidden();
-
-        $this->actingAs($this->professor->user)->deleteJson("/api/v1/planificacoes/{$quinzenal->id}")->assertUnprocessable();
     }
 
-    public function test_analytic_plan_is_read_from_a_word_file_and_saved_with_the_original(): void
+    public function test_the_text_of_a_word_file_is_read(): void
     {
         Storage::fake();
         $this->actingAs($this->delegado($this->disciplina));
@@ -177,13 +168,6 @@ class PlanificacaoTest extends TestCase
             ->assertJsonPath('data.linhas.1.unidade_tematica', 'Hereditariedade')
             ->assertJsonPath('data.linhas.1.semana', '2.ª')
             ->assertJsonPath('data.linhas.1.sugestoes_metodologicas', 'Trabalho em grupo');
-
-        $id = $this->post('/api/v1/planificacoes', [
-            'dados' => json_encode($this->analitico(['classe' => 12])),
-            'ficheiro' => $this->docx($this->disciplina->nome),
-        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.origem', 'ficheiro')->json('data.id');
-
-        $this->get("/api/v1/planificacoes/{$id}/ficheiro")->assertOk()->assertDownload('plano.docx');
     }
 
     public function test_pdf_text_is_extracted(): void

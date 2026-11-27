@@ -2,7 +2,10 @@
 
 namespace App\Modules\Reporting\Services;
 
+use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
+use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Activities\Models\Actividade;
 use App\Modules\AI\Models\ConversaIa;
 use App\Modules\AI\Services\AlertasAprendizagemService;
@@ -43,6 +46,7 @@ use App\Modules\Tasks\Models\TarefaInterna;
 use App\Modules\Transport\Models\InscricaoTransporte;
 use App\Modules\Transport\Models\Rota;
 use App\Modules\Transport\Models\Viatura;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -65,6 +69,7 @@ class PainelPorPerfilService
         private readonly AlertasAprendizagemService $alertas,
         private readonly DocumentoService $documentos,
         private readonly GaleriaService $galeria,
+        private readonly AmbitoPedagogico $ambito,
     ) {}
 
     /**
@@ -108,6 +113,8 @@ class PainelPorPerfilService
         }
 
         $blocos = [
+            // Gestão pedagógica: um bloco por âmbito (ciclo, classe, turma ou disciplina).
+            ...array_map(fn (array $ambito, int $indice) => fn () => $this->ambitoPedagogico($user, $ambito, $indice), $this->ambito->regras($user)['ambitos'], array_keys($this->ambito->regras($user)['ambitos'])),
             fn () => $this->tarefas($user),
             fn () => $user->temPermissao('financas.ver', 'financas.gerir', 'financas.receber') ? $this->financas() : null,
             fn () => $user->temPermissao('tesouraria.gerir', 'contabilidade.ver', 'contabilidade.gerir') ? $this->tesouraria() : null,
@@ -118,7 +125,7 @@ class PainelPorPerfilService
             fn () => $user->temPermissao('stock.gerir') ? $this->stock() : null,
             fn () => $user->temPermissao('inventario.gerir') ? $this->inventario() : null,
             fn () => $user->temPermissao('biblioteca.gerir') ? $this->biblioteca() : null,
-            fn () => $user->temPermissao('exames.ver', 'exames.gerir') ? $this->exames() : null,
+            fn () => $user->temPermissao('exames.ver', 'exames.gerir') ? $this->exames($user) : null,
             fn () => $user->professor !== null ? $this->vigilancias($user) : null,
             fn () => $user->temPermissao('transporte.ver', 'transporte.gerir') ? $this->transporte() : null,
             fn () => $user->temPermissao('refeitorio.gerir') ? $this->refeitorio() : null,
@@ -188,7 +195,7 @@ class PainelPorPerfilService
                 'segmentos' => $this->segmentos(__('Funcionários por vínculo'), Funcionario::query()->where('estado', 'activo')->selectRaw('tipo_vinculo, count(*) as total')
                     ->groupBy('tipo_vinculo')->pluck('total', 'tipo_vinculo')->mapWithKeys(fn ($total, $vinculo) => [__($vinculo) => (int) $total])->all()),
             ],
-            'risco' => $user->temPermissao('estatisticas.ver', 'pedagogico.supervisionar') ? ['tabela' => $this->aproveitamentoPorTurma()] : [],
+            'risco' => $user->temPermissao('estatisticas.ver', 'pedagogico.supervisionar') && ! $this->ambito->restrito($user, 'estatisticas.ver', 'pedagogico.supervisionar') ? ['tabela' => $this->aproveitamentoPorTurma()] : [],
             'portaria' => [
                 'grafico' => $this->grafico(__('Entradas nos últimos 7 dias'), $this->rotulosDias(), [
                     ['nome' => __('Entradas'), 'valores' => $this->contagemPorDia(RegistoPortaria::query()->where('entrada_em', '>=', today()->subDays(6))->get(['entrada_em']), 'entrada_em')],
@@ -226,7 +233,7 @@ class PainelPorPerfilService
                 'tabela' => $this->tabela(__('Calendário de exames'), [
                     ['chave' => 'data', 'label' => __('Data')], ['chave' => 'disciplina', 'label' => __('Disciplina')], ['chave' => 'sala', 'label' => __('Sala')],
                     ['chave' => 'inscritos', 'label' => __('Inscritos'), 'alinhar' => 'end'],
-                ], Exame::query()->whereDate('data', '>=', today())->where('estado', 'agendado')->with('disciplina:id,nome')->withCount('inscricoes')->orderBy('data')->orderBy('hora_inicio')->limit(8)->get()
+                ], $this->examesVisiveis($user)->whereDate('data', '>=', today())->where('estado', 'agendado')->with('disciplina:id,nome')->withCount('inscricoes')->orderBy('data')->orderBy('hora_inicio')->limit(8)->get()
                     ->map(fn (Exame $e) => ['data' => $e->data->format('d/m').' '.substr((string) $e->hora_inicio, 0, 5), 'disciplina' => "{$e->disciplina?->nome} ({$e->classe}.ª)", 'sala' => $e->sala ?? '—', 'inscritos' => $e->inscricoes_count])->all()),
             ],
             'transporte' => [
@@ -528,11 +535,14 @@ class PainelPorPerfilService
     private function risco(User $user): array
     {
         $trimestre = (int) (Configuracao::valor('trimestre_actual') ?? 1);
-        $escola = $user->temPermissao('pedagogico.supervisionar', 'pautas.ver') || $user->professor === null;
-        $chave = 'painel.risco.'.$this->contexto->id().'.'.$trimestre.'.'.($escola ? 'escola' : 'professor'.$user->professor->id);
+        $comAmbito = $this->ambito->restrito($user, 'pedagogico.supervisionar', 'pautas.ver');
+        $escola = ! $comAmbito && ($user->temPermissao('pedagogico.supervisionar', 'pautas.ver') || $user->professor === null);
+        $chave = 'painel.risco.'.$this->contexto->id().'.'.$trimestre.'.'.($escola ? 'escola' : 'utilizador'.$user->id);
 
+        // Com âmbito pedagógico, os alunos das turmas do âmbito; o professor, os das suas turmas.
         $alunos = Cache::remember($chave, now()->addMinutes(10), fn () => $this->alertas->emRisco($trimestre, $escola ? null : Turma::query()
-            ->whereHas('turmaDisciplinas', fn ($query) => $query->where('professor_id', $user->professor->id))
+            ->when($comAmbito, fn ($query) => $this->ambito->filtrarTurmas($query, $user, 'pedagogico.supervisionar', 'pautas.ver'),
+                fn ($query) => $query->whereHas('turmaDisciplinas', fn ($td) => $td->where('professor_id', $user->professor?->id ?? 0)))
             ->whereHas('anoLectivo', fn ($query) => $query->where('activo', true))->get()));
 
         $alunos = collect($alunos);
@@ -547,6 +557,103 @@ class PainelPorPerfilService
                 $aluno['nome'],
                 trim("{$aluno['turma']} · ".($aluno['negativas'] ? __('negativas: :lista', ['lista' => implode(', ', $aluno['negativas'])]) : '').' '.__(':n faltas', ['n' => $aluno['faltas']])),
                 __($aluno['risco']), $aluno['risco'] === 'alto' ? 'red' : 'amber',
+            )), __('Nenhum aluno em risco.')),
+        ];
+    }
+
+    /**
+     * Painel de um âmbito da gestão pedagógica: o ciclo (Director Adjunto Pedagógico e Coordenador
+     * de Ciclo), a classe (Coordenador de Classe), a turma (Director de Turma) ou a disciplina no
+     * ciclo (Delegado de Disciplina). Turmas, alunos, professores, aproveitamento e alunos em
+     * risco no trimestre actual; para o delegado, só a sua disciplina, e as provas marcadas.
+     *
+     * @param  array<string, mixed>  $ambito
+     * @return array<string, mixed>
+     */
+    private function ambitoPedagogico(User $user, array $ambito, int $indice): array
+    {
+        $trimestre = (int) (Configuracao::valor('trimestre_actual') ?? 1);
+        $anoId = AnoLectivo::corrente()?->id ?? 0;
+        $disciplinaId = $ambito['disciplina_id'] ?? null;
+        $classes = $ambito['classes'] ?? null;
+
+        $turmas = Turma::query()->where('ano_lectivo_id', $anoId)
+            ->when($ambito['tipo'] === 'turma', fn ($q) => $q->whereIn('id', $ambito['turmas'] ?: [0]))
+            ->when(in_array($ambito['tipo'], ['ciclo', 'classe'], true), fn ($q) => $q->whereIn('classe', $classes ?: [0]))
+            ->when($ambito['tipo'] === 'disciplina', fn ($q) => $q->when($classes !== null, fn ($c) => $c->whereIn('classe', $classes ?: [0]))
+                ->whereHas('turmaDisciplinas', fn ($td) => $td->where('disciplina_id', $disciplinaId)))
+            ->orderBy('classe')->orderBy('nome')->get();
+
+        $turmaDisciplinas = TurmaDisciplina::query()->whereIn('turma_id', $turmas->modelKeys() ?: [0])
+            ->when($disciplinaId, fn ($q) => $q->where('disciplina_id', $disciplinaId));
+        $nomeDisciplina = $disciplinaId ? $this->ambito->nomeDisciplina($disciplinaId) : null;
+
+        $porTurma = Cache::remember("painel.ambito.{$this->contexto->id()}.{$user->id}.{$indice}.{$trimestre}", now()->addMinutes(10), fn () => $turmas
+            ->map(function (Turma $turma) use ($trimestre, $nomeDisciplina) {
+                $dados = $this->alertas->turma($turma, $trimestre);
+                $disciplinas = collect($dados['disciplinas'])->when($nomeDisciplina, fn ($d) => $d->where('disciplina', $nomeDisciplina));
+                $alunos = collect($dados['alunos']);
+
+                return [
+                    'id' => $turma->id,
+                    'turma' => $turma->nome,
+                    'alunos' => $alunos->count(),
+                    'avaliados' => $disciplinas->sum('avaliados'),
+                    'positivas' => $disciplinas->sum('positivas'),
+                    'disciplinas' => $disciplinas->values()->all(),
+                    // Para o delegado, o risco conta só as negativas na sua disciplina.
+                    'risco' => $alunos->filter(fn (array $aluno) => $nomeDisciplina ? in_array($nomeDisciplina, $aluno['negativas'], true) : $aluno['risco'] !== null)
+                        ->map(fn (array $aluno) => [...$aluno, 'turma' => $turma->nome])->values()->all(),
+                ];
+            })->values()->all());
+
+        $porTurma = collect($porTurma);
+        $avaliados = $porTurma->sum('avaliados');
+        $percentagem = $avaliados ? round($porTurma->sum('positivas') / $avaliados * 100, 1) : null;
+        $emRisco = $porTurma->flatMap(fn (array $linha) => $linha['risco']);
+        $percentagemDe = fn (int $positivas, int $total) => $total ? round($positivas / $total * 100, 1).'%' : '—';
+
+        // O Director de Turma vê a turma disciplina a disciplina; os outros, turma a turma.
+        $tabela = $ambito['tipo'] === 'turma'
+            ? $this->tabela(__('Aproveitamento por disciplina (:n.º trimestre)', ['n' => $trimestre]), [
+                ['chave' => 'disciplina', 'label' => __('Disciplina')], ['chave' => 'media', 'label' => __('Média'), 'alinhar' => 'end'],
+                ['chave' => 'positivas', 'label' => __('Positivas'), 'alinhar' => 'end'],
+            ], collect($porTurma->first()['disciplinas'] ?? [])->map(fn (array $d) => [
+                'disciplina' => $d['disciplina'], 'media' => $d['media'] ?? '—', 'positivas' => $percentagemDe($d['positivas'], $d['avaliados']),
+                'alerta' => $d['avaliados'] > 0 && $d['positivas'] / $d['avaliados'] < 0.5,
+            ])->all())
+            : $this->tabela(__('Aproveitamento por turma (:n.º trimestre)', ['n' => $trimestre]), [
+                ['chave' => 'turma', 'label' => __('Turma')], ['chave' => 'alunos', 'label' => __('Alunos'), 'alinhar' => 'end'],
+                ['chave' => 'positivas', 'label' => __('Positivas'), 'alinhar' => 'end'], ['chave' => 'risco', 'label' => __('Em risco'), 'alinhar' => 'end'],
+            ], $porTurma->map(fn (array $linha) => [
+                'turma' => $linha['turma'], 'alunos' => $linha['alunos'], 'positivas' => $percentagemDe($linha['positivas'], $linha['avaliados']),
+                'risco' => count($linha['risco']), 'alerta' => $linha['avaliados'] > 0 && $linha['positivas'] / $linha['avaliados'] < 0.5,
+            ])->all());
+
+        $indicadores = [
+            $ambito['tipo'] === 'turma' ? null : $this->indicador(__('Turmas'), $turmas->count()),
+            $this->indicador(__('Alunos'), $porTurma->sum('alunos')),
+            $this->indicador(__('Professores'), (clone $turmaDisciplinas)->whereNotNull('professor_id')->distinct()->count('professor_id'), tom: 'slate',
+                dica: ($semProfessor = (clone $turmaDisciplinas)->whereNull('professor_id')->count()) ? __(':n disciplina(s) sem professor', ['n' => $semProfessor]) : null),
+            $this->indicador(__('Positivas'), $percentagem === null ? '—' : $percentagem.'%', 'texto', $percentagem === null ? 'slate' : ($percentagem >= 50 ? 'green' : 'red'),
+                __(':n.º trimestre', ['n' => $trimestre])),
+            $this->indicador(__('Alunos em risco'), $emRisco->unique('aluno_id')->count(), tom: 'amber'),
+            $ambito['tipo'] === 'disciplina' ? $this->indicador(__('Provas marcadas'), Exame::query()->where('disciplina_id', $disciplinaId)
+                ->when($classes !== null, fn ($q) => $q->whereIn('classe', $classes ?: [0]))->whereDate('data', '>=', today())->count(), tom: 'brand') : null,
+        ];
+
+        return [
+            'id' => 'ambito_'.$indice,
+            'titulo' => "{$ambito['funcao']} — {$ambito['titulo']}",
+            'icon' => ['ciclo' => 'class', 'classe' => 'class', 'turma' => 'users', 'disciplina' => 'book'][$ambito['tipo']],
+            'rota' => $ambito['tipo'] === 'turma' && $turmas->isNotEmpty() ? 'turma' : 'turmas',
+            'params' => $ambito['tipo'] === 'turma' && $turmas->isNotEmpty() ? ['id' => $turmas->first()->id] : null,
+            'indicadores' => array_values(array_filter($indicadores)),
+            'tabela' => $tabela,
+            'lista' => $this->lista(__('Alunos em risco'), $emRisco->unique('aluno_id')->take(6)->map(fn (array $aluno) => $this->item(
+                $aluno['nome'],
+                trim($aluno['turma'].' · '.($aluno['negativas'] ? __('negativas: :lista', ['lista' => implode(', ', $aluno['negativas'])]) : '').' '.__(':n faltas', ['n' => $aluno['faltas']])),
+                $aluno['risco'] ? __($aluno['risco']) : null, $aluno['risco'] === 'alto' ? 'red' : 'amber',
             )), __('Nenhum aluno em risco.')),
         ];
     }
@@ -658,20 +765,30 @@ class PainelPorPerfilService
     /**
      * @return array<string, mixed>
      */
-    private function exames(): array
+    private function exames(User $user): array
     {
-        $proximos = Exame::query()->whereDate('data', '>=', today())->where('estado', 'agendado');
+        // Com âmbito pedagógico, só os exames das classes (e disciplina) do âmbito.
+        $proximos = $this->examesVisiveis($user)->whereDate('data', '>=', today())->where('estado', 'agendado');
 
         return [
             'id' => 'exames', 'titulo' => __('Exames'), 'icon' => 'grade', 'rota' => 'exames',
             'indicadores' => [
                 $this->indicador(__('Agendados'), (clone $proximos)->count()),
                 $this->indicador(__('Nos próximos 7 dias'), (clone $proximos)->whereDate('data', '<=', today()->addDays(7))->count(), tom: 'amber'),
-                $this->indicador(__('Notas por lançar'), InscricaoExame::query()->whereNull('nota')->where('presente', true)->count(), tom: 'red'),
+                $this->indicador(__('Notas por lançar'), InscricaoExame::query()->whereNull('nota')->where('presente', true)
+                    ->whereHas('exame', fn ($exame) => $this->ambito->filtrarPorClasseEDisciplina($exame, $user, 'exames.ver', 'exames.gerir'))->count(), tom: 'red'),
             ],
             'lista' => $this->lista(__('Próximos exames'), (clone $proximos)->with('disciplina:id,nome')->withCount('inscricoes')->orderBy('data')->orderBy('hora_inicio')->limit(5)->get()
                 ->map(fn (Exame $exame) => $this->item("{$exame->disciplina?->nome} ({$exame->classe}.ª)", "{$exame->data->format('d/m')} ".substr((string) $exame->hora_inicio, 0, 5)." · {$exame->sala}", __(':n inscritos', ['n' => $exame->inscricoes_count])))),
         ];
+    }
+
+    /**
+     * @return Builder<Exame>
+     */
+    private function examesVisiveis(User $user): Builder
+    {
+        return Exame::query()->tap(fn (Builder $query) => $this->ambito->filtrarPorClasseEDisciplina($query, $user, 'exames.ver', 'exames.gerir'));
     }
 
     /**

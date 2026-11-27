@@ -8,6 +8,7 @@ use App\Modules\Academic\Models\TurmaDisciplina;
 use App\Modules\Audit\Services\AuditoriaService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Planning\Enums\TipoPlanificacao;
+use App\Modules\Planning\Models\DocumentoPlanificacao;
 use App\Modules\Planning\Models\Planificacao;
 use App\Modules\Schools\Support\ContextoEscola;
 use Illuminate\Database\Eloquent\Builder;
@@ -109,8 +110,8 @@ class PlanificacaoService
     }
 
     /**
-     * O plano de aula herda a classe, a disciplina, o ano e o trimestre do plano quinzenal, e a
-     * data tem de estar no período desse plano. Os outros documentos só se ligam a um documento
+     * O plano de aula depende de um plano quinzenal do arquivo: herda a classe, a disciplina, o
+     * ano e o trimestre, e o dia tem de estar no período do plano quinzenal. Os outros documentos só se ligam a um documento
      * da mesma classe e disciplina (e, no plano quinzenal, do mesmo trimestre).
      *
      * @param  array<string, mixed>  $dados
@@ -123,30 +124,38 @@ class PlanificacaoService
         $pai = filled($dados['plano_pai_id'] ?? null) ? Planificacao::query()->find($dados['plano_pai_id']) : null;
 
         if ($tipo === TipoPlanificacao::Aula) {
-            if ($pai === null || $pai->tipo !== TipoPlanificacao::Quinzenal) {
-                throw ValidationException::withMessages(['plano_pai_id' => __('Escolha o plano quinzenal a que o plano de aula pertence.')]);
+            $quinzenal = DocumentoPlanificacao::query()->where('tipo', TipoPlanificacao::Quinzenal->value)->find($dados['documento_quinzenal_id'] ?? 0);
+
+            if ($quinzenal === null) {
+                throw ValidationException::withMessages(['documento_quinzenal_id' => __('Escolha o plano quinzenal de que o plano de aula depende.')]);
             }
 
-            if ($dados['data'] < $pai->data_inicio->toDateString() || $dados['data'] > $pai->data_fim->toDateString()) {
+            if ($quinzenal->data_inicio && ($dados['data'] < $quinzenal->data_inicio->toDateString() || $dados['data'] > $quinzenal->data_fim->toDateString())) {
                 throw ValidationException::withMessages(['data' => __('A data tem de estar no período do plano quinzenal (:inicio a :fim).', [
-                    'inicio' => $pai->data_inicio->format('d/m/Y'),
-                    'fim' => $pai->data_fim->format('d/m/Y'),
+                    'inicio' => $quinzenal->data_inicio->format('d/m/Y'),
+                    'fim' => $quinzenal->data_fim->format('d/m/Y'),
                 ])]);
             }
 
-            $dados = [...$dados, 'classe' => $pai->classe, 'disciplina_id' => $pai->disciplina_id, 'ano_lectivo_id' => $pai->ano_lectivo_id,
-                'trimestre' => $pai->trimestre, 'professor_id' => $actual?->professor_id ?? $user->professor?->id];
+            $dados = [...$dados,
+                'plano_pai_id' => null,
+                'classe' => (int) $quinzenal->classe,
+                'disciplina_id' => (int) $quinzenal->disciplina_id,
+                'ano_lectivo_id' => $quinzenal->ano_lectivo_id,
+                'trimestre' => $quinzenal->trimestre,
+                'professor_id' => $actual?->professor_id ?? $user->professor?->id];
+            $disciplina = Disciplina::query()->find($dados['disciplina_id']);
             $turmasLeccionadas = TurmaDisciplina::query()
                 ->where('professor_id', $dados['professor_id'] ?? 0)
-                ->where('disciplina_id', $pai->disciplina_id)
-                ->whereHas('turma', fn (Builder $turma) => $turma->where('classe', $pai->classe))
+                ->where('disciplina_id', $dados['disciplina_id'])
+                ->whereHas('turma', fn (Builder $turma) => $turma->where('classe', $dados['classe']))
                 ->pluck('turma_id')
                 ->all();
 
             if (array_diff($dados['turma_ids'], $turmasLeccionadas) !== []) {
                 throw ValidationException::withMessages(['turma_ids' => __('Escolha apenas turmas da :classe.ª classe em que lecciona :disciplina.', [
-                    'classe' => $pai->classe,
-                    'disciplina' => $pai->disciplina?->nome,
+                    'classe' => $dados['classe'],
+                    'disciplina' => $disciplina?->nome,
                 ])]);
             }
 

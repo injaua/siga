@@ -2,9 +2,11 @@
 
 namespace App\Modules\Discipline\Controllers;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Communication\Services\ComunicacaoService;
 use App\Modules\Communication\Services\NotificacaoService;
 use App\Modules\Discipline\Models\Ocorrencia;
+use App\Modules\Students\Models\Aluno;
 use App\Modules\Students\Support\AlunoRepresentado;
 use App\Shared\Controllers\Controller;
 use App\Shared\Resources\RegistoResource;
@@ -29,6 +31,8 @@ class OcorrenciaController extends Controller
         return RegistoResource::collection($this->paginar(Ocorrencia::query()
             ->with(['aluno.user:id,name', 'aluno.matriculaActual.turma:id,nome', 'user:id,name'])
             ->when(! $gestor, fn ($query) => $query->where('user_id', $request->user()->id))
+            // Com âmbito pedagógico, só as ocorrências dos alunos do âmbito.
+            ->when($gestor && app(AmbitoPedagogico::class)->restrito($request->user(), 'disciplina.gerir'), fn ($query) => $query->whereHas('aluno', fn ($aluno) => app(AmbitoPedagogico::class)->filtrarAlunos($aluno, $request->user(), 'disciplina.gerir')))
             ->when($request->filled('aluno_id'), fn ($query) => $query->where('aluno_id', $request->integer('aluno_id')))
             ->when($request->filled('estado'), fn ($query) => $query->where('estado', $request->string('estado')))
             ->when($request->filled('tipo'), fn ($query) => $query->where('tipo', $request->string('tipo')))
@@ -39,6 +43,8 @@ class OcorrenciaController extends Controller
     public function store(Request $request, NotificacaoService $notificacoes): RegistoResource
     {
         $dados = $request->validate($this->regras($request));
+        $aluno = Aluno::query()->findOrFail($dados['aluno_id']);
+        abort_unless(app(AmbitoPedagogico::class)->abrangeAluno($request->user(), $aluno, 'disciplina.gerir'), 403, __('Este aluno não está no seu âmbito.'));
         $ocorrencia = Ocorrencia::query()->create([...$dados, 'user_id' => $request->user()->id])->refresh();
 
         // Infracções e comportamento positivo são comunicados automaticamente ao encarregado.
@@ -139,6 +145,9 @@ class OcorrenciaController extends Controller
     private function autorizarEdicao(Request $request, Ocorrencia $ocorrencia, bool $mesmoFechada = false): void
     {
         if ($request->user()->temPermissao('disciplina.gerir')) {
+            // Quem gere a disciplina com âmbito pedagógico só trata as ocorrências dos alunos do âmbito.
+            abort_unless(app(AmbitoPedagogico::class)->abrangeAluno($request->user(), $ocorrencia->aluno, 'disciplina.gerir') || $ocorrencia->user_id === $request->user()->id, 403, __('Este aluno não está no seu âmbito.'));
+
             return;
         }
 

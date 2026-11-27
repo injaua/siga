@@ -2,10 +2,12 @@
 
 namespace App\Modules\Grades\Services;
 
+use App\Modules\Academic\Models\Turma;
 use App\Modules\Academic\Models\TurmaDisciplina;
 use App\Modules\Admissions\Models\Matricula;
 use App\Modules\Grades\Enums\TipoNota;
 use App\Modules\Grades\Models\Nota;
+use App\Modules\Schools\Models\Configuracao;
 use App\Modules\Students\Models\Aluno;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,15 @@ class AvaliacaoService
     public const NOTA_MINIMA_TOLERADA = 8;
 
     public const TRIMESTRES = [1, 2, 3];
+
+    /**
+     * Trimestre aberto ao lançamento de notas (o trimestre actual da escola); os outros ficam
+     * só para consulta.
+     */
+    public function trimestreActual(): int
+    {
+        return max(1, min(3, (int) Configuracao::valor('trimestre_actual')));
+    }
 
     public function arredondar(?float $valor): ?int
     {
@@ -137,6 +148,64 @@ class AvaliacaoService
     }
 
     /**
+     * DEC da turma/disciplina: o ano inteiro numa só folha. Por aluno (por ordem alfabética), as
+     * notas, a MACS, a AT e a MT de cada trimestre, e a média final (MFD).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function dec(TurmaDisciplina $turmaDisciplina): array
+    {
+        $matriculas = $turmaDisciplina->turma->matriculasActivas()
+            ->with('aluno.user')
+            ->get()
+            ->sortBy(fn (Matricula $matricula) => Str::ascii($matricula->aluno->user->name))
+            ->values();
+
+        $notas = $turmaDisciplina->notas()->get()->groupBy(['aluno_id', 'trimestre']);
+
+        return $matriculas->map(function (Matricula $matricula, int $indice) use ($notas) {
+            $trimestres = [];
+
+            foreach (self::TRIMESTRES as $trimestre) {
+                /** @var Collection<int, Nota> $doTrimestre */
+                $doTrimestre = collect($notas->get($matricula->aluno_id)?->get($trimestre) ?? []);
+                $trimestres[$trimestre] = [
+                    'notas' => $doTrimestre->map(fn (Nota $nota) => ['tipo' => $nota->tipo->value, 'numero' => $nota->numero, 'valor' => $nota->valor])->values()->all(),
+                    ...$this->mediaTrimestral($doTrimestre),
+                ];
+            }
+
+            $mfd = $this->mediaFrequencia(array_column($trimestres, 'mt'));
+
+            return [
+                'numero' => $indice + 1,
+                'aluno_id' => $matricula->aluno_id,
+                'nome' => $matricula->aluno->user->name,
+                'numero_matricula' => $matricula->aluno->numero_matricula,
+                'sexo' => $matricula->aluno->sexo,
+                'trimestres' => $trimestres,
+                'mfd' => $mfd,
+                'mfd_arredondada' => $this->arredondar($mfd),
+                'classificacao' => $this->classificacaoQualitativa($mfd),
+            ];
+        })->all();
+    }
+
+    /**
+     * Grava em bloco as notas de vários trimestres (o DEC).
+     *
+     * @param  list<array{aluno_id: int, trimestre: int, tipo: string, numero: int, valor: float|int|string|null}>  $lancamentos
+     */
+    public function lancarNotasDec(TurmaDisciplina $turmaDisciplina, array $lancamentos): void
+    {
+        DB::transaction(function () use ($turmaDisciplina, $lancamentos) {
+            foreach (collect($lancamentos)->groupBy('trimestre') as $trimestre => $doTrimestre) {
+                $this->lancarNotas($turmaDisciplina, (int) $trimestre, $doTrimestre->all());
+            }
+        });
+    }
+
+    /**
      * Grava em bloco as notas de um trimestre. Valores nulos apagam a nota.
      *
      * @param  list<array{aluno_id: int, tipo: string, numero: int, valor: float|int|string|null}>  $lancamentos
@@ -220,6 +289,41 @@ class AvaliacaoService
             'media_global_arredondada' => $this->arredondar($mediaGlobal),
             'situacao' => $this->situacaoTransicao($matricula->turma->classe, $disciplinas, $mediaGlobal),
         ];
+    }
+
+    /**
+     * Média global e situação de todos os alunos activos de uma turma, com as mesmas regras do
+     * boletim mas com as notas da turma lidas de uma vez (para mapas e quadros da escola inteira).
+     *
+     * @return array<int, array{media_global: float|null, media_global_arredondada: int|null, situacao: string|null}>
+     */
+    public function situacoesDaTurma(Turma $turma): array
+    {
+        $turmaDisciplinas = $turma->turmaDisciplinas()->with('disciplina')->get()->sortBy('disciplina.nome');
+        $alunoIds = $turma->matriculasActivas()->pluck('aluno_id')->all();
+        $notas = Nota::query()->whereIn('turma_disciplina_id', $turmaDisciplinas->modelKeys() ?: [0])->whereIn('aluno_id', $alunoIds ?: [0])
+            ->get()->groupBy(['aluno_id', 'turma_disciplina_id', 'trimestre']);
+        $resultado = [];
+
+        foreach ($alunoIds as $alunoId) {
+            $disciplinas = $turmaDisciplinas->map(function (TurmaDisciplina $td) use ($notas, $alunoId) {
+                $mts = array_map(fn (int $t) => $this->mediaTrimestral(collect($notas->get($alunoId)?->get($td->id)?->get($t) ?? []))['mt'], self::TRIMESTRES);
+                $mfd = $this->mediaFrequencia($mts);
+
+                return ['disciplina' => $td->disciplina->nome, 'mfd' => $mfd, 'mfd_arredondada' => $this->arredondar($mfd)];
+            })->values()->all();
+
+            $finais = array_values(array_filter(array_column($disciplinas, 'mfd_arredondada'), fn (?int $nota) => $nota !== null));
+            $mediaGlobal = $finais === [] ? null : round(array_sum($finais) / count($finais), 2);
+
+            $resultado[$alunoId] = [
+                'media_global' => $mediaGlobal,
+                'media_global_arredondada' => $this->arredondar($mediaGlobal),
+                'situacao' => $this->situacaoTransicao($turma->classe, $disciplinas, $mediaGlobal),
+            ];
+        }
+
+        return $resultado;
     }
 
     /**

@@ -50,16 +50,17 @@ const GUIAS = [
         'Em Relatórios obtenha a lista nominal, o mapa de aproveitamento e a frequência por turma.',
     ] },
     { id: 'planificacao', titulo: 'Planificação pedagógica', icon: 'tasks', permissoes: ['planificacoes.ver', 'planificacoes.supervisionar', 'aulas.leccionar'], passos: [
-        'A planificação tem quatro documentos: o Programa de ensino (por classe e disciplina), o Plano analítico (por trimestre), o Plano quinzenal (duas semanas) e o Plano de aula (do professor).',
-        'Em cada lista filtre por nível de ensino, ciclo, classe, disciplina, trimestre e ano lectivo.',
-        'Para elaborar escolha "Novo" e depois carregue um ficheiro Word ou PDF (o texto e a tabela são lidos e preenchem o formulário, para rever) ou preencha o formulário directamente.',
-        'O plano de aula é feito pelo professor da disciplina: escolha o plano quinzenal do período, as turmas, a data, a hora e o tempo.',
-        'A partir de um documento pode criar o seguinte (ex.: o plano quinzenal a partir do plano analítico) e imprimi-lo com o cabeçalho e o título oficiais.',
-        'Na ficha de cada professor (Professores) atribua as funções: delegado de disciplina, coordenador de ciclo ou de classe e director de turma. Cada um vê e elabora as planificações do seu âmbito.',
+        'O Programa de ensino, o Plano analítico e o Plano quinzenal são ficheiros Word ou PDF: cada um tem a sua pasta, onde se criam subpastas (ex.: por ano, classe ou disciplina).',
+        'A direcção pedagógica, os delegados de disciplina e os coordenadores carregam os ficheiros (vários de uma vez, até 50 MB cada), criam pastas e movem ou eliminam documentos. Os professores só consultam.',
+        'Clique num documento para o pré-visualizar e imprimir; também o pode descarregar ou enviar a pessoas ou perfis (chega a Documentos › Recebidos).',
+        'Um documento recebido em Documentos › Recebidos guarda-se no arquivo com "Guardar um recebido", na pasta aberta.',
+        'O plano de aula é feito pelo professor da disciplina no sistema: escolha a disciplina e classe, as turmas, a data, a hora e o tempo, e imprima-o com o cabeçalho oficial.',
+        'Na ficha de cada professor (Professores) atribua as funções: delegado de disciplina, coordenador de ciclo ou de classe e director de turma. Cada um vê os planos de aula do seu âmbito e gere o arquivo da planificação.',
     ] },
     { id: 'professor', titulo: 'Aulas, tarefas, presenças e notas', icon: 'teacher', permissoes: ['aulas.leccionar', 'notas.lancar'], passos: [
         'Em Minhas Turmas abra a disciplina para registar aulas, conteúdos, materiais e tarefas.',
-        'Na aula registe as presenças; na pauta lance as notas (ACS, ACP e AT): as médias são calculadas automaticamente.',
+        'Na aula registe as presenças; no DEC (separador da disciplina) lance as notas do ano inteiro (ACS e AT de cada trimestre): as médias trimestrais e a média final são calculadas automaticamente, e no fim aparece o mapa estatístico. Só o trimestre actual está aberto; os outros ficam para consulta.',
+        'O DEC exporta-se em Excel, CSV ou PDF. Para lançar a partir de uma folha, exporte o DEC, preencha as colunas do trimestre actual e use "Importar": as notas lidas aparecem na folha para rever antes de guardar.',
         'Corrija as submissões das tarefas e deixe feedback ao aluno.',
     ] },
     { id: 'aluno', titulo: 'Área do aluno e do encarregado', icon: 'family', permissoes: ['portal.aluno', 'portal.encarregado'], passos: [
@@ -182,8 +183,8 @@ const GUIAS = [
         'O aluno realiza o teste uma vez, dentro do tempo; as questões objectivas são corrigidas automaticamente.',
         'As respostas abertas são corrigidas pelo professor nos resultados; a nota (0 a 20) é recalculada.',
     ] },
-    { id: 'disciplina-saude', titulo: 'Disciplina e saúde escolar', icon: 'shield', permissoes: ['comportamento.registar', 'disciplina.gerir', 'saude.gerir'], passos: [
-        'O professor regista as ocorrências (observações, comportamento positivo e infracções) dos seus alunos.',
+    { id: 'disciplina-saude', titulo: 'Registo comportamental e saúde escolar', icon: 'shield', permissoes: ['comportamento.registar', 'disciplina.gerir', 'saude.gerir'], passos: [
+        'Em Registo comportamental, o professor regista as ocorrências (observações, comportamento positivo e infracções) dos seus alunos.',
         'A direcção e o responsável disciplinar aplicam as medidas educativas e informam o encarregado.',
         'A saúde escolar regista a ficha de saúde, as vacinas e os atendimentos: os dados clínicos ficam cifrados e cada consulta é auditada.',
         'O aluno e o encarregado vêem as ocorrências e a ficha de saúde em Comportamento e saúde.',
@@ -213,7 +214,7 @@ const GUIAS = [
     { id: 'avisos', titulo: 'Avisos automáticos e notas dos testes', icon: 'mail', passos: [
         'O aluno e os encarregados recebem um aviso em Mensagens quando um documento pedido fica pronto ou é recusado, quando é registado um pagamento, quando há uma ocorrência (infracção ou comportamento positivo) e quando uma transferência é aceite.',
         'Em Configurações a escola pode enviar estes avisos também por SMS.',
-        'Nos resultados de um teste online, o professor lança as notas na pauta como ACS, ACP ou AT do trimestre escolhido.',
+        'Nos resultados de um teste online, o professor lança as notas no DEC como ACS ou AT do trimestre escolhido.',
         'Em Importar dados é possível trazer notas de anos anteriores (número de matrícula, ano lectivo, disciplina, trimestre, tipo e nota).',
     ] },
     { id: 'estatistica-importacao', titulo: 'Estatística oficial, exportação e importação', icon: 'chart', permissoes: ['relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver', 'dados.importar_exportar'], passos: [

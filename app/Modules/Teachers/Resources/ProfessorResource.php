@@ -25,6 +25,7 @@ class ProfessorResource extends JsonResource
             'email' => $this->user->email,
             'ativo' => $this->user->ativo,
             'especialidade' => $this->especialidade,
+            'disciplinas' => $this->whenLoaded('disciplinas', fn () => $this->disciplinas->map(fn ($disciplina) => ['id' => $disciplina->id, 'nome' => $disciplina->nome])->values()),
             'contacto' => $this->contacto,
             'turma_disciplinas_count' => $this->whenCounted('turmaDisciplinas'),
             'turma_disciplinas' => TurmaDisciplinaResource::collection($this->whenLoaded('turmaDisciplinas')),

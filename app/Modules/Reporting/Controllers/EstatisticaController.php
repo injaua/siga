@@ -3,6 +3,7 @@
 namespace App\Modules\Reporting\Controllers;
 
 use App\Modules\Academic\Models\AnoLectivo;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Audit\Services\AuditoriaService;
 use App\Modules\Reporting\Services\ComparativoRedeService;
 use App\Modules\Reporting\Services\EstatisticaOficialService;
@@ -23,6 +24,10 @@ class EstatisticaController extends Controller
 {
     public function oficial(Request $request, string $tipo, EstatisticaOficialService $estatisticas): JsonResponse
     {
+        // Os mapas oficiais são da escola inteira: quem tem um âmbito pedagógico usa os relatórios por turma.
+        abort_if(app(AmbitoPedagogico::class)->restrito($request->user(), 'relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver'), 403,
+            __('Os mapas oficiais são da escola inteira. Use os relatórios das turmas do seu âmbito.'));
+
         abort_unless(in_array($tipo, ['efectivos', 'aproveitamento'], true), 404);
 
         $id = $request->validate(['ano_lectivo_id' => ['nullable', 'integer', NaEscola::existe('anos_lectivos')]])['ano_lectivo_id'] ?? null;

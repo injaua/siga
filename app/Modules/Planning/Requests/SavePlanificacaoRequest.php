@@ -64,7 +64,8 @@ class SavePlanificacaoRequest extends FormRequest
         $comTrimestre = in_array($tipo, [TipoPlanificacao::Analitico, TipoPlanificacao::Quinzenal], true);
 
         return [
-            'tipo' => ['required', Rule::enum(TipoPlanificacao::class)],
+            // Os programas de ensino e os planos analíticos e quinzenais carregam-se no arquivo.
+            'tipo' => ['required', Rule::enum(TipoPlanificacao::class)->only([TipoPlanificacao::Aula])],
             'titulo' => ['nullable', 'string', 'max:255'],
             'classe' => [$aula ? 'nullable' : 'required', 'integer', 'between:1,12'],
             'disciplina_id' => [$aula ? 'nullable' : 'required', 'integer', Rule::exists('disciplinas', 'id')->where('escola_id', $escola)],
@@ -73,7 +74,10 @@ class SavePlanificacaoRequest extends FormRequest
             'data_inicio' => [$tipo === TipoPlanificacao::Quinzenal ? 'required' : 'nullable', 'date'],
             'data_fim' => [$tipo === TipoPlanificacao::Quinzenal ? 'required' : 'nullable', 'date', 'after_or_equal:data_inicio',
                 ...($tipo === TipoPlanificacao::Quinzenal && $this->date('data_inicio') ? ['before_or_equal:'.$this->date('data_inicio')->addDays(13)->toDateString()] : [])],
-            'plano_pai_id' => [$aula ? 'required' : 'nullable', 'integer', Rule::exists('planificacoes', 'id')->where('escola_id', $escola)],
+            // O plano de aula depende de um plano quinzenal do arquivo (de que herda a classe, a
+            // disciplina, o ano e o trimestre); o dia tem de estar no período desse plano.
+            'documento_quinzenal_id' => [$aula ? 'required' : 'nullable', 'integer', Rule::exists('documentos_planificacao', 'id')->where('escola_id', $escola)->where('tipo', 'quinzenal')],
+            'plano_pai_id' => ['nullable', 'integer', Rule::exists('planificacoes', 'id')->where('escola_id', $escola)],
             'data' => [$aula ? 'required' : 'nullable', 'date'],
             'hora_inicio' => [$aula ? 'required' : 'nullable', 'date_format:H:i'],
             'duracao' => [$aula ? 'required' : 'nullable', 'integer', 'between:10,300'],
@@ -101,7 +105,9 @@ class SavePlanificacaoRequest extends FormRequest
             'ficheiro.uploaded' => __('O ficheiro não chegou ao servidor (pode exceder o limite de envio). Tente de novo.'),
             'ficheiro.max' => __('O ficheiro excede 20 MB.'),
             'turma_ids.required' => __('Escolha as turmas em que o plano de aula será usado.'),
-            'plano_pai_id.required' => __('Escolha o plano quinzenal a que o plano de aula pertence.'),
+            'documento_quinzenal_id.required' => __('Escolha o plano quinzenal de que o plano de aula depende.'),
+            'documento_quinzenal_id.exists' => __('Escolha o plano quinzenal de que o plano de aula depende.'),
+            'tipo.enum' => __('Os programas de ensino e os planos analíticos e quinzenais são carregados como ficheiros no arquivo da planificação.'),
         ];
     }
 }

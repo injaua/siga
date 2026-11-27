@@ -134,7 +134,8 @@ async function eliminar(item) {
                     <tr v-for="item in itens" :key="item.id">
                         <td style="min-width: 14rem">
                             <RouterLink :to="{ name: 'planificacao', params: { id: item.id } }" class="fw-medium link-underline-opacity-0 link-underline-opacity-75-hover">{{ item.titulo }}</RouterLink>
-                            <p v-if="item.pai" class="text-xs text-body-secondary mb-0"><Icon name="link" :size="12" /> {{ item.pai.titulo }}</p>
+                            <p v-if="item.quinzenal" class="text-xs text-body-secondary mb-0"><Icon name="link" :size="12" /> {{ item.quinzenal.titulo }}</p>
+                            <p v-else-if="item.pai" class="text-xs text-body-secondary mb-0"><Icon name="link" :size="12" /> {{ item.pai.titulo }}</p>
                             <p v-if="item.professor" class="text-xs text-body-secondary mb-0">{{ item.professor }}</p>
                         </td>
                         <td class="small" style="min-width: 10rem">{{ rotuloDocumento(item) }}</td>

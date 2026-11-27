@@ -4,6 +4,7 @@ namespace App\Modules\Planning\Services;
 
 use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Academic\Services\EstruturaEnsinoService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Planning\Enums\FuncaoPedagogica as Funcao;
@@ -20,8 +21,11 @@ use Illuminate\Database\Eloquent\Builder;
  * - o coordenador de ciclo, o coordenador de classe e o delegado de disciplina vêem e elaboram
  *   os documentos do seu ciclo, classe ou disciplina, e o director de turma vê os da classe da
  *   sua turma (funções atribuídas na ficha do professor);
- * - o professor vê e elabora os planos analíticos e quinzenais das classes e disciplinas que
- *   lecciona e consulta o programa de ensino; o plano de aula é só dele.
+ * - o professor elabora os seus planos de aula (só dele).
+ *
+ * Os programas de ensino e os planos analíticos e quinzenais são ficheiros no arquivo da
+ * planificação: carrega-os e organiza-os quem gere a planificação e supervisiona ou tem uma
+ * função pedagógica que elabora; os restantes (incluindo os professores) só os consultam.
  */
 class AmbitoPlanificacao
 {
@@ -32,11 +36,17 @@ class AmbitoPlanificacao
      */
     private array $regras = [];
 
-    public function __construct(private readonly EstruturaEnsinoService $ensino) {}
+    public function __construct(
+        private readonly EstruturaEnsinoService $ensino,
+        private readonly AmbitoPedagogico $pedagogico,
+    ) {}
 
+    /**
+     * Supervisiona toda a escola (os Directores Adjuntos Pedagógicos de ciclo só o seu ciclo).
+     */
     public function supervisiona(User $user): bool
     {
-        return $user->temPermissao('planificacoes.supervisionar');
+        return $user->temPermissao('planificacoes.supervisionar') && ! $this->pedagogico->restrito($user, 'planificacoes.supervisionar');
     }
 
     /**
@@ -48,16 +58,20 @@ class AmbitoPlanificacao
     public function regras(User $user): array
     {
         return $this->regras[$user->id] ??= [
-            'funcoes' => FuncaoPedagogica::query()->where('user_id', $user->id)->with('turma:id,classe')->get()
+            // toBase(): as regras são listas (sem funções, a colecção Eloquent vazia não aceitaria juntá-las).
+            'funcoes' => FuncaoPedagogica::query()->where('user_id', $user->id)->with('turma:id,classe')->get()->toBase()
                 ->map(fn (FuncaoPedagogica $funcao) => match ($funcao->funcao) {
                     Funcao::CoordenadorCiclo => ['classes' => $this->ensino->classesDe($funcao->nivel?->value ?? '', $funcao->ciclo?->value), 'disciplina_id' => null, 'elabora' => true],
                     Funcao::CoordenadorClasse => ['classes' => [$funcao->classe], 'disciplina_id' => null, 'elabora' => true],
-                    Funcao::DelegadoDisciplina => ['classes' => $funcao->nivel ? $this->ensino->classesDe($funcao->nivel->value) : null, 'disciplina_id' => $funcao->disciplina_id, 'elabora' => true],
+                    Funcao::DelegadoDisciplina => ['classes' => $funcao->nivel ? $this->ensino->classesDe($funcao->nivel->value, $funcao->ciclo?->value) : ($funcao->ciclo ? $this->ensino->classesDoCiclo($funcao->ciclo->value) : null), 'disciplina_id' => $funcao->disciplina_id, 'elabora' => true],
                     // O director de turma acompanha (só consulta) a planificação da classe da sua turma.
                     Funcao::DirectorTurma => $funcao->turma ? ['classes' => [$funcao->turma->classe], 'disciplina_id' => null, 'elabora' => false] : null,
                     Funcao::MembroConselhoEscola => null,
                 })
                 ->filter()
+                // O Director Adjunto Pedagógico de um ciclo vê e elabora as planificações do ciclo.
+                ->concat(collect(AmbitoPedagogico::DAP_CICLO)->filter(fn (int $ciclo, string $slug) => $user->temPerfil($slug))
+                    ->map(fn (int $ciclo) => ['classes' => $this->ensino->classesDoCiclo($ciclo), 'disciplina_id' => null, 'elabora' => true]))
                 ->values()
                 ->all(),
             'lecciona' => $this->leccionadas($user),
@@ -133,9 +147,8 @@ class AmbitoPlanificacao
     }
 
     /**
-     * Pode elaborar um documento deste tipo para a classe e a disciplina. O plano de aula é do
-     * professor que lecciona a disciplina na classe; o programa de ensino é da supervisão e das
-     * funções pedagógicas; os planos analíticos e quinzenais também dos professores da disciplina.
+     * Pode elaborar no editor um documento deste tipo para a classe e a disciplina: só o plano de
+     * aula, pelo professor que lecciona a disciplina na classe.
      */
     public function podeElaborar(User $user, TipoPlanificacao $tipo, int $classe, int $disciplinaId): bool
     {
@@ -143,13 +156,8 @@ class AmbitoPlanificacao
             return $user->temPermissao('aulas.leccionar') && $this->lecciona($user, $classe, $disciplinaId);
         }
 
-        if (! $user->temPermissao('planificacoes.gerir')) {
-            return false;
-        }
-
-        return $this->supervisiona($user)
-            || $this->pelaFuncao($user, $classe, $disciplinaId, paraElaborar: true)
-            || ($tipo !== TipoPlanificacao::Programa && $this->lecciona($user, $classe, $disciplinaId));
+        // Os restantes tipos são ficheiros do arquivo da planificação (não se elaboram no editor).
+        return false;
     }
 
     public function podeAlterar(User $user, Planificacao $planificacao): bool
@@ -162,6 +170,27 @@ class AmbitoPlanificacao
     }
 
     /**
+     * Carrega, organiza e elimina os ficheiros do arquivo da planificação (programas de ensino,
+     * planos analíticos e planos quinzenais).
+     */
+    public function gereArquivo(User $user): bool
+    {
+        return $user->temPermissao('planificacoes.gerir')
+            && ($this->supervisiona($user) || collect($this->regras($user)['funcoes'])->contains('elabora', true));
+    }
+
+    /**
+     * Gere os documentos do arquivo desta classe e disciplina: a supervisão todos; as funções
+     * pedagógicas (delegado, coordenadores) os do seu âmbito. Sem disciplina (o programa de
+     * ensino, que é da classe), basta que a função abranja a classe.
+     */
+    public function gereArquivoDe(User $user, int $classe, ?int $disciplinaId): bool
+    {
+        return $this->gereArquivo($user)
+            && ($this->supervisiona($user) || $this->pelaFuncao($user, $classe, $disciplinaId, paraElaborar: true));
+    }
+
+    /**
      * Resumo para o frontend: o que o utilizador vê e o que pode elaborar.
      *
      * @return array{supervisiona: bool, funcoes: list<array{classes: list<int>|null, disciplina_id: int|null, elabora: bool}>, lecciona: list<array{classe: int, disciplina_id: int}>, elabora: array<string, bool>}
@@ -169,22 +198,21 @@ class AmbitoPlanificacao
     public function resumo(User $user): array
     {
         $regras = $this->regras($user);
-        $temAmbito = $this->supervisiona($user) || collect($regras['funcoes'])->contains('elabora', true);
-        $gere = $user->temPermissao('planificacoes.gerir');
+        $arquivo = $this->gereArquivo($user);
 
         return [
             'supervisiona' => $this->supervisiona($user),
             ...$regras,
             'elabora' => [
-                TipoPlanificacao::Programa->value => $gere && $temAmbito,
-                TipoPlanificacao::Analitico->value => $gere && ($temAmbito || $regras['lecciona'] !== []),
-                TipoPlanificacao::Quinzenal->value => $gere && ($temAmbito || $regras['lecciona'] !== []),
+                TipoPlanificacao::Programa->value => $arquivo,
+                TipoPlanificacao::Analitico->value => $arquivo,
+                TipoPlanificacao::Quinzenal->value => $arquivo,
                 TipoPlanificacao::Aula->value => $user->temPermissao('aulas.leccionar') && $regras['lecciona'] !== [],
             ],
         ];
     }
 
-    private function pelaFuncao(User $user, int $classe, int $disciplinaId, bool $paraElaborar = false): bool
+    private function pelaFuncao(User $user, int $classe, ?int $disciplinaId, bool $paraElaborar = false): bool
     {
         foreach ($this->regras($user)['funcoes'] as $regra) {
             if ($paraElaborar && ! $regra['elabora']) {
@@ -192,7 +220,7 @@ class AmbitoPlanificacao
             }
 
             if (($regra['classes'] === null || in_array($classe, $regra['classes'], true))
-                && ($regra['disciplina_id'] === null || $regra['disciplina_id'] === $disciplinaId)) {
+                && ($disciplinaId === null || $regra['disciplina_id'] === null || $regra['disciplina_id'] === $disciplinaId)) {
                 return true;
             }
         }

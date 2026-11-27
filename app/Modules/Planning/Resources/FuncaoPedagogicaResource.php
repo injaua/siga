@@ -28,7 +28,7 @@ class FuncaoPedagogicaResource extends JsonResource
             'disciplina' => $this->whenLoaded('disciplina', fn () => $this->disciplina ? ['id' => $this->disciplina->id, 'nome' => $this->disciplina->nome] : null),
             'disciplina_id' => $this->disciplina_id,
             'turma_id' => $this->turma_id,
-            'turma' => $this->whenLoaded('turma', fn () => $this->turma ? ['id' => $this->turma->id, 'nome' => $this->turma->nome] : null),
+            'turma' => $this->whenLoaded('turma', fn () => $this->turma ? ['id' => $this->turma->id, 'nome' => $this->turma->nome, 'classe' => $this->turma->classe] : null),
         ];
     }
 }

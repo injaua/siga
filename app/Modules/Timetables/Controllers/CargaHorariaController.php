@@ -3,6 +3,7 @@
 namespace App\Modules\Timetables\Controllers;
 
 use App\Modules\Academic\Models\AnoLectivo;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Timetables\Services\CargaHorariaService;
 use App\Shared\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,7 @@ class CargaHorariaController extends Controller
 
         abort_if($ano === null, 404, __('Não existe ano lectivo activo.'));
 
-        return response()->json(['data' => $cargaHoraria->levantamento($ano)]);
+        // Com âmbito pedagógico, só as turmas e disciplinas do âmbito.
+        return response()->json(['data' => $cargaHoraria->levantamento($ano, fn ($query) => app(AmbitoPedagogico::class)->filtrarTurmaDisciplinas($query, $request->user(), 'horarios.ver'))]);
     }
 }

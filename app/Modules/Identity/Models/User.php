@@ -247,7 +247,8 @@ class User extends Authenticatable
         }
 
         if ($this->temPermissao('portal.encarregado') && $this->encarregado !== null) {
-            return $this->representadosEmCache = $this->encarregado->educandos()->with('user')->get();
+            // Com a matrícula actual: os educandos chegam juntos e é o que as páginas do aluno lêem.
+            return $this->representadosEmCache = $this->encarregado->educandos()->with(['user', 'matriculaActual.turma'])->get();
         }
 
         return $this->representadosEmCache = new Collection;

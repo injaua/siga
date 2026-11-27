@@ -2,6 +2,7 @@
 
 namespace App\Modules\Tasks\Controllers;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Identity\Models\User;
 use App\Modules\Schools\Support\ContextoEscola;
 use App\Modules\Tasks\Models\TarefaInterna;
@@ -48,6 +49,8 @@ class TarefaInternaController extends Controller
             ->where('ativo', true)
             ->whereDoesntHave('aluno')
             ->whereDoesntHave('encarregado')
+            // Com âmbito pedagógico, os professores do âmbito (e os funcionários).
+            ->tap(fn ($query) => app(AmbitoPedagogico::class)->filtrarUtilizadores($query, $request->user()))
             ->orderBy('name')
             ->get(['id', 'name'])]);
     }

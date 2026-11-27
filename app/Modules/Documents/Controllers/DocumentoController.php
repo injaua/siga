@@ -2,6 +2,7 @@
 
 namespace App\Modules\Documents\Controllers;
 
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Documents\Models\Documento;
 use App\Modules\Documents\Models\EnvioDocumento;
 use App\Modules\Documents\Models\PastaDocumento;
@@ -153,6 +154,8 @@ class DocumentoController extends Controller
             'utilizadores' => User::query()
                 ->where('entidade_id', $escola->id)
                 ->when($request->filled('q'), fn ($query) => $query->where('name', 'like', '%'.$request->string('q').'%'))
+                // Com âmbito pedagógico, só as pessoas do âmbito (e os funcionários).
+                ->tap(fn ($query) => app(AmbitoPedagogico::class)->filtrarUtilizadores($query, $request->user()))
                 ->orderBy('name')
                 ->limit(30)
                 ->get(['id', 'name', 'email']),

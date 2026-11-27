@@ -3,6 +3,7 @@
 namespace App\Modules\Grades\Controllers;
 
 use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Admissions\Models\Matricula;
 use App\Modules\Attendance\Services\FrequenciaService;
 use App\Modules\Grades\Services\AvaliacaoService;
@@ -33,6 +34,8 @@ class BoletimController extends Controller
 
     public function show(Request $request, Aluno $aluno): JsonResponse
     {
+        abort_unless(app(AmbitoPedagogico::class)->abrangeAluno($request->user(), $aluno, 'pautas.ver', 'alunos.ver'), 403, __('Este aluno não está no seu âmbito.'));
+
         $matricula = $request->filled('matricula_id')
             ? $aluno->matriculas()->findOrFail($request->integer('matricula_id'))
             : $aluno->matriculaActual;

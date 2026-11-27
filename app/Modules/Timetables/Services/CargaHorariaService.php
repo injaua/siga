@@ -19,7 +19,7 @@ class CargaHorariaService
     /**
      * @return array<string, mixed>
      */
-    public function levantamento(AnoLectivo $ano): array
+    public function levantamento(AnoLectivo $ano, ?callable $filtro = null): array
     {
         $obrigatoria = (int) Configuracao::valor('carga_lectiva_obrigatoria');
 
@@ -27,6 +27,7 @@ class CargaHorariaService
             ->whereHas('turma', fn ($query) => $query->where('ano_lectivo_id', $ano->id))
             ->with(['turma', 'disciplina', 'professor.user'])
             ->withCount('horarios')
+            ->when($filtro !== null, fn ($query) => $filtro($query))
             ->get();
 
         return [

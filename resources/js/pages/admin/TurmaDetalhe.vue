@@ -22,7 +22,8 @@ const router = useRouter();
 const turma = ref(null);
 const professores = ref([]);
 const disciplinas = ref([]);
-const tab = ref('disciplinas');
+// O separador pode vir no endereço (?tab=horario), por exemplo a partir do menu do director de turma.
+const tab = ref(['disciplinas', 'horario', 'alunos'].includes(route.query.tab) ? route.query.tab : 'disciplinas');
 const modalEditar = ref(false);
 const modalDisciplina = ref(false);
 const modalMatricular = ref(false);
@@ -32,6 +33,8 @@ const candidatos = ref([]);
 const form = useForm();
 const nova = useForm();
 
+/** Associar disciplinas e professores à turma e definir a carga horária (os restantes só consultam). */
+const podeAtribuir = computed(() => auth.pode('atribuicoes.gerir'));
 const opcoesProfessor = computed(() => professores.value.map((p) => ({ value: p.id, label: `${p.name}${p.especialidade ? ' — ' + p.especialidade : ''}` })));
 const disciplinasLivres = computed(() => {
     const usadas = new Set(turma.value?.turma_disciplinas.map((td) => td.disciplina_id));
@@ -170,7 +173,7 @@ async function anularMatricula(m) {
         <div v-if="tab === 'disciplinas'" class="card">
             <div class="card-header bg-surface d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
                 <p class="small text-body-secondary mb-0">{{ $t('Associe cada disciplina ao professor que a lecciona nesta turma.') }}</p>
-                <button v-if="auth.pode('atribuicoes.gerir')" class="btn btn-outline-secondary btn-sm" :disabled="!disciplinasLivres.length" @click="abrirDisciplina">
+                <button v-if="podeAtribuir" class="btn btn-outline-secondary btn-sm" :disabled="!disciplinasLivres.length" @click="abrirDisciplina">
                     <Icon name="plus" :size="14" /> {{ $t('Adicionar disciplina') }}
                 </button>
             </div>
@@ -194,6 +197,7 @@ async function anularMatricula(m) {
                                     class="form-select form-select-sm"
                                     :class="{ 'border-warning bg-warning-subtle': !td.professor_id }"
                                     :value="td.professor_id"
+                                    :disabled="!podeAtribuir"
                                     @change="atribuirProfessor(td, $event.target.value ? Number($event.target.value) : null)"
                                 >
                                     <option :value="null">{{ $t('— Por atribuir —') }}</option>
@@ -209,6 +213,7 @@ async function anularMatricula(m) {
                                     style="width: 5rem"
                                     :class="{ 'border-warning bg-warning-subtle': td.carga_horaria === null }"
                                     :value="td.carga_horaria"
+                                    :disabled="!podeAtribuir"
                                     placeholder="—"
                                     :aria-label="$t('Carga horária de {disciplina}', { disciplina: td.disciplina.nome })"
                                     @change="definirCarga(td, $event.target.value)"
@@ -222,8 +227,8 @@ async function anularMatricula(m) {
                             </td>
                             <td>{{ td.aulas_count }}</td>
                             <td class="text-end text-nowrap">
-                                <RouterLink :to="{ name: 'turma-disciplina', params: { id: td.id } }" class="btn btn-sm btn-light">{{ $t('Ver pauta') }}</RouterLink>
-                                <button class="btn btn-sm btn-light text-danger" :title="$t('Remover')" @click="removerDisciplina(td)"><Icon name="trash" :size="16" /></button>
+                                <RouterLink :to="{ name: 'turma-disciplina', params: { id: td.id } }" class="btn btn-sm btn-light">{{ $t('Ver DEC') }}</RouterLink>
+                                <button v-if="podeAtribuir" class="btn btn-sm btn-light text-danger" :title="$t('Remover')" @click="removerDisciplina(td)"><Icon name="trash" :size="16" /></button>
                             </td>
                         </tr>
                     </tbody>

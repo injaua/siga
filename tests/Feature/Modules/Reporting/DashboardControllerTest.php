@@ -7,6 +7,7 @@ use App\Modules\Attendance\Models\Presenca;
 use App\Modules\Grades\Enums\TipoNota;
 use App\Modules\Grades\Models\Nota;
 use App\Modules\Identity\Models\User;
+use App\Modules\Students\Models\Encarregado;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\CriaCenarioEscolar;
 use Tests\TestCase;
@@ -67,5 +68,22 @@ class DashboardControllerTest extends TestCase
             ->assertJsonPath('data.media_geral', 13)
             ->assertJsonPath('data.total_faltas', 1)
             ->assertJsonPath('data.tarefas_pendentes', 1);
+    }
+
+    public function test_guardian_with_several_children_receives_the_dashboard_of_the_chosen_child(): void
+    {
+        Nota::factory()->create(['aluno_id' => $this->aluno->id, 'turma_disciplina_id' => $this->turmaDisciplina->id, 'tipo' => TipoNota::Acs, 'numero' => 1, 'valor' => 15]);
+        Nota::factory()->create(['aluno_id' => $this->aluno->id, 'turma_disciplina_id' => $this->turmaDisciplina->id, 'tipo' => TipoNota::At, 'numero' => 1, 'valor' => 12]);
+        $user = User::factory()->comPerfil('encarregado')->create();
+        $encarregado = Encarregado::factory()->create(['user_id' => $user->id]);
+        // Com mais de um educando (os alunos chegam juntos, numa colecção).
+        $this->aluno->encarregados()->attach($encarregado->id, ['parentesco' => 'Mãe']);
+        $this->matricularNovoAluno($this->turmaDisciplina->turma)->encarregados()->attach($encarregado->id, ['parentesco' => 'Mãe']);
+
+        $this->actingAs($user)->getJson("/api/v1/dashboard?educando={$this->aluno->id}")
+            ->assertOk()
+            ->assertJsonPath('data.tipo', 'aluno')
+            ->assertJsonPath('data.matriculado', true)
+            ->assertJsonPath('data.media_geral', 14);
     }
 }

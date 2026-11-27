@@ -66,18 +66,20 @@ const seccoes = computed(() => {
                 { to: 'alunos', label: 'Alunos', icon: 'student', permissoes: ['alunos.ver'] },
                 { to: 'professores', label: 'Professores', icon: 'teacher', permissoes: ['professores.ver'] },
                 { to: 'turmas', label: 'Turmas', icon: 'class', permissoes: ['turmas.ver'] },
-                { to: 'disciplinas', label: 'Disciplinas', icon: 'book', permissoes: ['disciplinas.gerir'] },
+                { to: 'disciplinas', label: 'Disciplinas', icon: 'book', permissoes: ['turmas.ver', 'disciplinas.gerir'] },
                 { to: 'horarios', label: 'Horários', icon: 'clock', permissoes: ['horarios.ver', 'horarios.gerir'] },
                 { to: 'ensino', label: 'Ensino e classes', icon: 'student', permissoes: ['escola.configurar'] },
                 { to: 'anos-lectivos', label: 'Ano Lectivo', icon: 'calendar', permissoes: ['anos_lectivos.gerir'] },
                 { to: 'pre-inscricoes', label: 'Pré-inscrições', icon: 'student', permissoes: ['admissoes.gerir'] },
+                { to: 'funcoes-pedagogicas', label: 'Funções', icon: 'users', permissoes: ['atribuicoes.gerir'] },
+                { to: 'processos-individuais', label: 'Processos individuais', icon: 'file', permissoes: ['processos_individuais.ver', 'processos_individuais.gerir'] },
                 { to: 'documentos-oficiais', label: 'Documentos oficiais', icon: 'file', permissoes: ['documentos.emitir', 'documentos.aprovar'] },
                 { to: 'transferencias', label: 'Transferências', icon: 'arrow', permissoes: ['transferencias.gerir', 'transferencias.aprovar'] },
                 { to: 'transicao-ano', label: 'Transição de ano', icon: 'arrow', permissoes: ['anos_lectivos.gerir', 'matriculas.aprovar'] },
-                { to: 'disciplina', label: 'Disciplina', icon: 'shield', permissoes: ['comportamento.registar', 'disciplina.gerir'] },
+                { to: 'disciplina', label: 'Registo comportamental', icon: 'shield', permissoes: ['comportamento.registar', 'disciplina.gerir'] },
                 { to: 'saude', label: 'Saúde escolar', icon: 'success', permissoes: ['saude.gerir'] },
                 { to: 'relatorios', label: 'Relatórios', icon: 'chart', permissoes: ['relatorios.pedagogicos'] },
-                { to: 'estatistica-oficial', label: 'Estatística oficial', icon: 'chart', permissoes: ['relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver'] },
+                { to: 'estatistica-oficial', label: 'Estatística oficial', icon: 'chart', permissoes: ['relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver'], mostrar: () => !auth.user?.ambito_pedagogico },
                 { to: 'importar', label: 'Importar dados', icon: 'arrow', permissoes: ['dados.importar_exportar', 'alunos.gerir', 'funcionarios.gerir', 'biblioteca.gerir', 'inventario.gerir', 'pautas.validar'], mostrar: () => !auth.isAreaAluno },
                 { to: 'configuracoes', label: 'Configurações', icon: 'settings', permissoes: ['escola.configurar'] },
             ],
@@ -151,6 +153,78 @@ const seccoes = computed(() => {
         .filter((seccao) => seccao.itens.length);
 });
 
+/**
+ * "As minhas funções": cada função pedagógica (director de turma, coordenador de classe ou de
+ * ciclo, delegado de disciplina, director adjunto pedagógico de ciclo) com o que pode fazer como
+ * submenu, já filtrado para o âmbito dessa função. Quem acumula funções vê uma entrada por função.
+ */
+const PLANIFICACAO = ['planificacoes.ver', 'planificacoes.supervisionar', 'aulas.leccionar'];
+
+function itensDaFuncao(funcao) {
+    const classe = funcao.classes?.length === 1 ? funcao.classes[0] : null;
+    const classes = funcao.classes?.length ? { classes: funcao.classes.join(',') } : {};
+
+    if (funcao.tipo === 'turma') {
+        const turma = { id: funcao.turma_id };
+        return [
+            { label: 'A turma', icon: 'class', to: { name: 'turma', params: turma }, permissoes: ['turmas.ver'] },
+            { label: 'Alunos', icon: 'student', to: { name: 'alunos', query: { turma_id: funcao.turma_id } }, permissoes: ['alunos.ver'] },
+            { label: 'Horário', icon: 'clock', to: { name: 'turma', params: turma, query: { tab: 'horario' } }, permissoes: ['turmas.ver'] },
+            { label: 'Relatórios', icon: 'chart', to: { name: 'relatorios', query: { turma: funcao.turma_id } }, permissoes: ['relatorios.pedagogicos'] },
+            { label: 'Registo comportamental', icon: 'shield', to: { name: 'disciplina' }, permissoes: ['comportamento.registar', 'disciplina.gerir'] },
+        ];
+    }
+
+    if (funcao.tipo === 'disciplina') {
+        const disciplina = { disciplina_id: funcao.disciplina_id };
+        return [
+            { label: 'Professores', icon: 'teacher', to: { name: 'professores', query: { ...disciplina, rotulo: funcao.titulo } }, permissoes: ['professores.ver'] },
+            { label: 'Turmas', icon: 'class', to: { name: 'turmas', query: classes }, permissoes: ['turmas.ver'] },
+            { label: 'Horários', icon: 'clock', to: { name: 'horarios' }, permissoes: ['horarios.ver', 'horarios.gerir'] },
+            { label: 'Planos analíticos', icon: 'tasks', to: { name: 'planos-analiticos', query: disciplina }, permissoes: PLANIFICACAO },
+            { label: 'Planos quinzenais', icon: 'calendar', to: { name: 'planos-quinzenais', query: disciplina }, permissoes: PLANIFICACAO },
+            { label: 'Provas e exames', icon: 'grade', to: { name: 'exames' }, permissoes: ['exames.ver', 'exames.gerir'] },
+            { label: 'Relatórios', icon: 'chart', to: { name: 'relatorios' }, permissoes: ['relatorios.pedagogicos'] },
+        ];
+    }
+
+    // Ciclo (director adjunto pedagógico e coordenador do ciclo) e classe (coordenador de classe).
+    return [
+        { label: 'Turmas', icon: 'class', to: { name: 'turmas', query: classes }, permissoes: ['turmas.ver'] },
+        { label: 'Alunos', icon: 'student', to: { name: 'alunos', query: classe ? { classe } : {} }, permissoes: ['alunos.ver'] },
+        { label: 'Professores', icon: 'teacher', to: { name: 'professores' }, permissoes: ['professores.ver'] },
+        { label: 'Horários', icon: 'clock', to: { name: 'horarios' }, permissoes: ['horarios.ver', 'horarios.gerir'] },
+        { label: 'Programas de ensino', icon: 'book', to: { name: 'programas-ensino', query: classe ? { classe } : {} }, permissoes: PLANIFICACAO },
+        { label: 'Planos analíticos', icon: 'tasks', to: { name: 'planos-analiticos', query: classe ? { classe } : {} }, permissoes: PLANIFICACAO },
+        { label: 'Provas e exames', icon: 'grade', to: { name: 'exames' }, permissoes: ['exames.ver', 'exames.gerir'] },
+        { label: 'Registo comportamental', icon: 'shield', to: { name: 'disciplina' }, permissoes: ['comportamento.registar', 'disciplina.gerir'] },
+        { label: 'Relatórios', icon: 'chart', to: { name: 'relatorios' }, permissoes: ['relatorios.pedagogicos'] },
+        ...(funcao.dap ? [{ label: 'Funções', icon: 'users', to: { name: 'funcoes-pedagogicas' }, permissoes: ['atribuicoes.gerir'] }] : []),
+    ];
+}
+
+const ICONES_FUNCAO = { turma: 'users', classe: 'class', ciclo: 'class', disciplina: 'book' };
+const minhasFuncoes = computed(() => (auth.temEscola ? auth.user?.funcoes_pedagogicas ?? [] : [])
+    .map((funcao, indice) => ({
+        id: `funcao-${indice}`,
+        funcao: funcao.funcao,
+        titulo: funcao.titulo,
+        icon: ICONES_FUNCAO[funcao.tipo] ?? 'users',
+        itens: itensDaFuncao(funcao).filter((item) => auth.pode(...item.permissoes)),
+    }))
+    .filter((funcao) => funcao.itens.length));
+
+const funcoesAbertas = ref({});
+/** O submenu activo (a página actual com os mesmos filtros). */
+function subActivo(item) {
+    if (route.name !== item.to.name) return false;
+    const params = item.to.params ?? {};
+    const query = item.to.query ?? {};
+    return Object.entries(params).every(([k, v]) => String(route.params[k]) === String(v))
+        && Object.entries(query).every(([k, v]) => String(route.query[k] ?? '') === String(v));
+}
+const funcaoAberta = (funcao) => funcoesAbertas.value[funcao.id] ?? (minhasFuncoes.value.length === 1 || funcao.itens.some(subActivo));
+
 const escolaSeleccionada = computed(() => auth.opcoes?.escola_actual?.id ?? '');
 
 async function seleccionarEscola(event) {
@@ -207,6 +281,31 @@ async function sair() {
 
             <nav class="nav flex-column flex-nowrap flex-grow-1 overflow-y-auto gap-1 px-3 py-3" :aria-label="$t('Menu principal')">
                 <template v-for="(seccao, indice) in seccoes" :key="indice">
+                    <!-- As minhas funções (depois do Painel): uma entrada por função, com o que pode fazer. -->
+                    <template v-if="indice === 1 && minhasFuncoes.length">
+                        <p class="text-xxs text-uppercase ls-wide text-white-50 px-2 mt-3 mb-1">{{ $t('As minhas funções') }}</p>
+                        <div v-for="funcao in minhasFuncoes" :key="funcao.id">
+                            <button
+                                type="button"
+                                class="nav-link w-100 text-start border-0 bg-transparent d-flex align-items-start gap-2"
+                                :aria-expanded="funcaoAberta(funcao)"
+                                @click="funcoesAbertas[funcao.id] = !funcaoAberta(funcao)"
+                            >
+                                <Icon :name="funcao.icon" :size="18" class="flex-shrink-0 mt-1" />
+                                <span class="flex-grow-1 min-w-0 lh-sm">
+                                    <span class="d-block">{{ funcao.funcao }}</span>
+                                    <span class="d-block text-xs text-white-50 text-truncate">{{ funcao.titulo }}</span>
+                                </span>
+                                <span class="small mt-1" aria-hidden="true">{{ funcaoAberta(funcao) ? '▾' : '▸' }}</span>
+                            </button>
+                            <div v-if="funcaoAberta(funcao)" class="d-flex flex-column gap-1 ms-3 ps-2 border-start border-secondary-subtle border-opacity-25 mb-1">
+                                <RouterLink v-for="item in funcao.itens" :key="item.label" :to="item.to" class="nav-link py-1 small" :class="{ active: subActivo(item) }">
+                                    <Icon :name="item.icon" :size="15" />
+                                    {{ t(item.label) }}
+                                </RouterLink>
+                            </div>
+                        </div>
+                    </template>
                     <p v-if="seccao.titulo" class="text-xxs text-uppercase ls-wide text-white-50 px-2 mt-3 mb-1">{{ t(seccao.titulo) }}</p>
                     <RouterLink v-for="item in seccao.itens" :key="item.to" :to="{ name: item.to }" class="nav-link" :class="{ active: activo(item) }">
                         <Icon :name="item.icon" :size="18" />

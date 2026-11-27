@@ -3,12 +3,11 @@
 namespace App\Modules\Teachers\Requests;
 
 use App\Modules\Academic\Enums\Ciclo;
-use App\Modules\Academic\Enums\NivelEnsino;
 use App\Modules\Identity\Models\Permissao;
 use App\Modules\Organizations\Enums\NivelOrganizacional;
-use App\Modules\Planning\Enums\FuncaoPedagogica;
 use App\Modules\Schools\Support\ContextoEscola;
 use App\Modules\Teachers\Models\Professor;
+use App\Modules\Teachers\Requests\Concerns\ValidaFuncoesPedagogicas;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,6 +17,8 @@ use Illuminate\Validation\Validator;
 
 class SaveProfessorRequest extends FormRequest
 {
+    use ValidaFuncoesPedagogicas;
+
     /**
      * O acesso é restringido à gestão (admin/secretaria) pelo middleware da rota. As funções
      * (delegado, coordenador, director de turma…) exigem quem gere as atribuições ou os perfis;
@@ -52,15 +53,10 @@ class SaveProfessorRequest extends FormRequest
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($professor?->user_id)],
             'password' => [$professor ? 'nullable' : 'required', 'string', Password::min(6)],
             'ativo' => ['sometimes', 'boolean'],
-            'especialidade' => ['nullable', 'string', 'max:255'],
+            'disciplinas' => [$professor ? 'sometimes' : 'required', 'array', 'min:1', 'max:20'],
+            'disciplinas.*' => ['integer', 'distinct', Rule::exists('disciplinas', 'id')->where('escola_id', $escola)],
             'contacto' => ['nullable', 'string', 'max:30'],
-            'funcoes' => ['sometimes', 'array', 'max:20'],
-            'funcoes.*.funcao' => ['required', Rule::enum(FuncaoPedagogica::class)],
-            'funcoes.*.nivel' => ['nullable', Rule::enum(NivelEnsino::class)],
-            'funcoes.*.ciclo' => ['nullable', Rule::enum(Ciclo::class)],
-            'funcoes.*.classe' => ['nullable', 'integer', 'between:1,12'],
-            'funcoes.*.disciplina_id' => ['nullable', 'integer', Rule::exists('disciplinas', 'id')->where('escola_id', $escola)],
-            'funcoes.*.turma_id' => ['nullable', 'integer', Rule::exists('turmas', 'id')->where('escola_id', $escola)],
+            ...$this->regrasFuncoes(),
             'permissoes' => ['sometimes', 'array'],
             'permissoes.*' => ['string', 'distinct', Rule::in(Permissao::doNivel(NivelOrganizacional::Escola)->pluck('chave')->all())],
         ];
@@ -74,19 +70,6 @@ class SaveProfessorRequest extends FormRequest
      */
     public function after(): array
     {
-        return [function (Validator $validator) {
-            foreach ($this->input('funcoes', []) as $indice => $dados) {
-                $funcao = FuncaoPedagogica::tryFrom((string) ($dados['funcao'] ?? ''));
-
-                foreach ($funcao?->ambitoObrigatorio() ?? [] as $campo) {
-                    if (blank($dados[$campo] ?? null)) {
-                        $validator->errors()->add("funcoes.{$indice}.{$campo}", __(':funcao: indique :campo.', [
-                            'funcao' => $funcao->label(),
-                            'campo' => ['disciplina_id' => __('a disciplina'), 'nivel' => __('o nível de ensino'), 'ciclo' => __('o ciclo'), 'classe' => __('a classe'), 'turma_id' => __('a turma')][$campo],
-                        ]));
-                    }
-                }
-            }
-        }];
+        return [fn (Validator $validator) => $this->validarFuncoes($validator)];
     }
 }

@@ -6,6 +6,7 @@ use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
 use App\Modules\Academic\Requests\SaveTurmaRequest;
 use App\Modules\Academic\Resources\TurmaResource;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Academic\Services\EstruturaEnsinoService;
 use App\Shared\Controllers\Controller;
 use Illuminate\Http\Request;
@@ -20,6 +21,12 @@ class TurmaController extends Controller
     /**
      * Turmas do ano lectivo (por omissão o corrente), opcionalmente de um nível de ensino e ciclo.
      */
+    public function __construct(private readonly AmbitoPedagogico $ambito) {}
+
+    /**
+     * Turmas do ano lectivo (por omissão o corrente), opcionalmente de um nível de ensino e ciclo.
+     * Quem tem um âmbito pedagógico (ciclo, classe, turma ou disciplina) só vê as suas.
+     */
     public function index(Request $request, EstruturaEnsinoService $ensino): AnonymousResourceCollection
     {
         $anoLectivoId = $request->integer('ano_lectivo_id') ?: AnoLectivo::corrente()?->id;
@@ -31,6 +38,7 @@ class TurmaController extends Controller
                 ->withCount(['matriculasActivas', 'turmaDisciplinas'])
                 ->when($anoLectivoId, fn ($query) => $query->where('ano_lectivo_id', $anoLectivoId))
                 ->when($classesDoEnsino !== null, fn ($query) => $query->whereIn('classe', $classesDoEnsino))
+                ->tap(fn ($query) => $this->ambito->filtrarTurmas($query, $request->user(), 'turmas.ver'))
                 ->orderBy('classe')
                 ->orderBy('nome')
                 ->get()
@@ -42,6 +50,8 @@ class TurmaController extends Controller
      */
     public function store(SaveTurmaRequest $request): TurmaResource
     {
+        $this->exigirClasse($request, (int) $request->validated('classe'));
+
         $turma = DB::transaction(function () use ($request) {
             $turma = Turma::query()->create(Arr::except($request->validated(), 'disciplina_ids'));
 
@@ -55,24 +65,32 @@ class TurmaController extends Controller
         return new TurmaResource($turma->load('anoLectivo')->loadCount(['matriculasActivas', 'turmaDisciplinas']));
     }
 
-    public function show(Turma $turma): TurmaResource
+    public function show(Request $request, Turma $turma): TurmaResource
     {
+        abort_unless($this->ambito->abrangeTurma($request->user(), $turma, 'turmas.ver'), Response::HTTP_FORBIDDEN, __('Esta turma não está no seu âmbito.'));
+
         return new TurmaResource($turma->load([
             'anoLectivo',
-            'turmaDisciplinas' => fn ($query) => $query->with(['disciplina', 'professor.user'])->withCount(['aulas', 'horarios']),
+            // O delegado de disciplina vê, na turma, só a sua disciplina.
+            'turmaDisciplinas' => fn ($query) => $query->with(['disciplina', 'professor.user'])->withCount(['aulas', 'horarios'])
+                ->tap(fn ($q) => $this->ambito->filtrarTurmaDisciplinas($q, $request->user(), 'turmas.ver')),
             'matriculasActivas' => fn ($query) => $query->with('aluno.user'),
         ])->loadCount(['matriculasActivas', 'turmaDisciplinas']));
     }
 
     public function update(SaveTurmaRequest $request, Turma $turma): TurmaResource
     {
+        $this->exigirClasse($request, $turma->classe);
+        $this->exigirClasse($request, (int) ($request->validated('classe') ?? $turma->classe));
         $turma->update(Arr::except($request->validated(), 'disciplina_ids'));
 
         return new TurmaResource($turma->load('anoLectivo')->loadCount(['matriculasActivas', 'turmaDisciplinas']));
     }
 
-    public function destroy(Turma $turma): Response
+    public function destroy(Request $request, Turma $turma): Response
     {
+        $this->exigirClasse($request, $turma->classe);
+
         if ($turma->matriculas()->exists()) {
             throw ValidationException::withMessages(['turma' => __('Não é possível eliminar uma turma com alunos matriculados.')]);
         }
@@ -80,5 +98,15 @@ class TurmaController extends Controller
         $turma->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * O Director Adjunto Pedagógico de um ciclo só cria e altera turmas das classes do ciclo.
+     */
+    private function exigirClasse(Request $request, int $classe): void
+    {
+        if (! $this->ambito->abrangeClasse($request->user(), $classe, 'turmas.gerir')) {
+            throw ValidationException::withMessages(['classe' => __('A :n.ª classe não está no seu âmbito.', ['n' => $classe])]);
+        }
     }
 }

@@ -29,7 +29,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[UsePolicy(PlanificacaoPolicy::class)]
 #[Table('planificacoes')]
 #[Fillable([
-    'tipo', 'ano_lectivo_id', 'classe', 'disciplina_id', 'trimestre', 'data_inicio', 'data_fim', 'plano_pai_id',
+    'tipo', 'ano_lectivo_id', 'classe', 'disciplina_id', 'trimestre', 'data_inicio', 'data_fim', 'plano_pai_id', 'documento_quinzenal_id',
     'professor_id', 'data', 'hora_inicio', 'duracao', 'titulo', 'cabecalho', 'texto', 'campos', 'linhas', 'origem',
     'ficheiro_path', 'ficheiro_nome', 'user_id',
 ])]
@@ -81,6 +81,16 @@ class Planificacao extends Model
     public function pai(): BelongsTo
     {
         return $this->belongsTo(self::class, 'plano_pai_id');
+    }
+
+    /**
+     * Plano quinzenal (ficheiro do arquivo) de que o plano de aula depende.
+     *
+     * @return BelongsTo<DocumentoPlanificacao, $this>
+     */
+    public function quinzenal(): BelongsTo
+    {
+        return $this->belongsTo(DocumentoPlanificacao::class, 'documento_quinzenal_id');
     }
 
     /**

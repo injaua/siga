@@ -36,16 +36,18 @@ const routes = [
             // Gestão da escola
             { path: 'anos-lectivos', name: 'anos-lectivos', component: () => import('./pages/admin/AnosLectivos.vue'), meta: { escola: true, permissoes: ['anos_lectivos.gerir'] } },
             // Planificação pedagógica: os quatro documentos usam a mesma lista (o tipo vem da rota).
+            // Programas de ensino e planos analíticos e quinzenais: ficheiros em pastas (arquivo);
+            // os planos de aula elaboram-se no editor.
             ...[
                 ['programas', 'programas-ensino', 'programa'],
                 ['analiticos', 'planos-analiticos', 'analitico'],
                 ['quinzenais', 'planos-quinzenais', 'quinzenal'],
-                ['aulas', 'planos-aula', 'aula'],
             ].map(([caminho, nome, tipo]) => ({
-                path: `planificacao/${caminho}`, name: nome, component: () => import('./pages/pedagogico/PlanificacaoLista.vue'),
+                path: `planificacao/${caminho}`, name: nome, component: () => import('./pages/pedagogico/ArquivoPlanificacao.vue'),
                 meta: { escola: true, permissoes: PLANIFICACAO, tipoPlanificacao: tipo },
             })),
-            { path: 'planificacao/:tipo(programa|analitico|quinzenal|aula)/novo', name: 'planificacao-nova', component: () => import('./pages/pedagogico/PlanificacaoEditor.vue'), meta: { escola: true, permissoes: PLANIFICACAO } },
+            { path: 'planificacao/aulas', name: 'planos-aula', component: () => import('./pages/pedagogico/PlanificacaoLista.vue'), meta: { escola: true, permissoes: PLANIFICACAO, tipoPlanificacao: 'aula' } },
+            { path: 'planificacao/:tipo(aula)/novo', name: 'planificacao-nova', component: () => import('./pages/pedagogico/PlanificacaoEditor.vue'), meta: { escola: true, permissoes: PLANIFICACAO } },
             { path: 'planificacao/documento/:id', name: 'planificacao', component: () => import('./pages/pedagogico/PlanificacaoDocumento.vue'), meta: { escola: true, permissoes: PLANIFICACAO } },
             { path: 'planificacao/documento/:id/editar', name: 'planificacao-editar', component: () => import('./pages/pedagogico/PlanificacaoEditor.vue'), meta: { escola: true, permissoes: PLANIFICACAO } },
             { path: 'ensino', name: 'ensino', component: () => import('./pages/admin/EnsinoClasses.vue'), meta: { escola: true, permissoes: ['escola.configurar'] } },
@@ -59,10 +61,14 @@ const routes = [
             { path: 'horarios', name: 'horarios', component: () => import('./pages/admin/Horarios.vue'), meta: { escola: true, permissoes: ['horarios.ver', 'horarios.gerir'] } },
             { path: 'documentos-oficiais', name: 'documentos-oficiais', component: () => import('./pages/secretaria/DocumentosOficiais.vue'), meta: { escola: true, permissoes: ['documentos.emitir', 'documentos.aprovar'] } },
             { path: 'pre-inscricoes', name: 'pre-inscricoes', component: () => import('./pages/secretaria/PreInscricoes.vue'), meta: { escola: true, permissoes: ['admissoes.gerir'] } },
+            { path: 'funcoes', name: 'funcoes-pedagogicas', component: () => import('./pages/gestao/FuncoesPedagogicas.vue'), meta: { escola: true, permissoes: ['atribuicoes.gerir'] } },
+            { path: 'processos-individuais', name: 'processos-individuais', component: () => import('./pages/secretaria/ProcessosIndividuais.vue'), meta: { escola: true, permissoes: ['processos_individuais.ver', 'processos_individuais.gerir'] } },
             { path: 'transicao-ano', name: 'transicao-ano', component: () => import('./pages/secretaria/TransicaoAno.vue'), meta: { escola: true, permissoes: ['anos_lectivos.gerir', 'matriculas.aprovar'] } },
-            { path: 'estatistica-oficial', name: 'estatistica-oficial', component: () => import('./pages/relatorios/EstatisticaOficial.vue'), meta: { escola: true, permissoes: ['relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver'] } },
+            { path: 'estatistica-oficial', name: 'estatistica-oficial', component: () => import('./pages/relatorios/EstatisticaOficial.vue'), meta: { escola: true, escolaInteira: true, permissoes: ['relatorios.administrativos', 'relatorios.pedagogicos', 'estatisticas.ver'] } },
             { path: 'importar', name: 'importar', component: () => import('./pages/admin/Importacao.vue'), meta: { escola: true, permissoes: ['dados.importar_exportar', 'alunos.gerir', 'funcionarios.gerir', 'rh.recrutamento', 'biblioteca.gerir', 'inventario.gerir', 'pautas.validar'] } },
-            { path: 'disciplina', name: 'disciplina', component: () => import('./pages/gestao/Disciplina.vue'), meta: { escola: true, permissoes: ['comportamento.registar', 'disciplina.gerir'] } },
+            // Registo comportamental (ocorrências disciplinares); o endereço antigo continua a funcionar.
+            { path: 'disciplina', redirect: { name: 'disciplina' } },
+            { path: 'registo-comportamental', name: 'disciplina', component: () => import('./pages/gestao/Disciplina.vue'), meta: { escola: true, permissoes: ['comportamento.registar', 'disciplina.gerir'] } },
             { path: 'saude', name: 'saude', component: () => import('./pages/gestao/Saude.vue'), meta: { escola: true, permissoes: ['saude.gerir'] } },
             { path: 'internato', name: 'internato', component: () => import('./pages/gestao/Internato.vue'), meta: { escola: true, permissoes: ['internato.gerir'] } },
             { path: 'caa', name: 'caa', component: () => import('./pages/gestao/Caa.vue'), meta: { escola: true, permissoes: ['caa.gerir'] } },
@@ -144,6 +150,11 @@ router.beforeEach(async (to) => {
     }
 
     if (to.meta.escola && !auth.temEscola) {
+        return { name: 'dashboard' };
+    }
+
+    // Mapas da escola inteira: não para quem tem um âmbito pedagógico (ciclo, classe, turma ou disciplina).
+    if (to.meta.escolaInteira && auth.user?.ambito_pedagogico) {
         return { name: 'dashboard' };
     }
 

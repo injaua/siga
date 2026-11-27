@@ -47,6 +47,27 @@ const opcoesFuncionario = computed(() => funcionarios.value.map((f) => ({ value:
 const opcoesVaga = computed(() => vagas.value.map((v) => ({ value: v.id, label: v.titulo })));
 const CORES = { pedida: 'text-bg-warning', aprovada: 'text-bg-success', rejeitada: 'text-bg-danger', cancelada: 'text-bg-secondary' };
 
+/** Perfis de acesso que quem regista o funcionário lhe pode atribuir. */
+const perfis = ref([]);
+const opcoesPerfil = computed(() => perfis.value.map((perfil) => ({ value: perfil.value, label: perfil.grupo ? `${perfil.label} · ${perfil.grupo}` : perfil.label })));
+
+async function carregarPerfis() {
+    if (auth.pode('funcionarios.gerir')) {
+        perfis.value = (await api.get('/rh/funcionarios/perfis').catch(() => ({ data: { data: [] } }))).data.data;
+    }
+}
+
+/** A conta é criada com o perfil escolhido: o email e a senha só são pedidos quando ainda não há conta. */
+const criaConta = (campos) => Boolean(campos.perfil_id) && !campos.tem_conta;
+const semCampoAuxiliar = (dados, editando) => {
+    const { tem_conta, ...resto } = dados;
+    if (!resto.password) delete resto.password;
+    // Sem alterações na conta mantêm-se todos os perfis que ela já tem.
+    const perfilActual = editando?.user?.perfis?.[0]?.id ?? null;
+    if (!resto.perfil_id || (resto.perfil_id === perfilActual && !resto.password)) delete resto.perfil_id;
+    return resto;
+};
+
 async function carregarFuncionarios() {
     if (auth.pode('funcionarios.ver', 'funcionarios.gerir', 'rh.assiduidade')) {
         funcionarios.value = (await api.get('/rh/funcionarios', { params: { todos: 1 } }).catch(() => ({ data: { data: [] } }))).data.data;
@@ -63,6 +84,7 @@ async function carregarProcessamentos() {
 
 onMounted(() => {
     carregarFuncionarios();
+    carregarPerfis();
     if (auth.pode('rh.recrutamento')) carregarVagas();
     if (auth.pode('rh.salarios')) carregarProcessamentos();
 });
@@ -128,6 +150,7 @@ async function fechar() {
             { chave: 'data_admissao', label: $t('Admissão'), formato: 'data' },
             { chave: 'salario_base', label: $t('Salário base'), formato: 'moeda', classe: 'text-end' },
             { chave: 'estado', label: $t('Estado'), valor: (f) => rotulo(f.estado) },
+            { chave: 'acesso', label: $t('Perfil de acesso'), valor: (f) => (f.user ? f.user.perfis?.map((p) => p.nome).join(', ') || f.user.email : '—') },
         ]"
         :campos="[
             { chave: 'nome', label: $t('Nome completo'), obrigatorio: true, col: 'col-md-8' },
@@ -136,7 +159,7 @@ async function fechar() {
             { chave: 'nuit', label: 'NUIT', col: 'col-md-4' },
             { chave: 'data_nascimento', label: $t('Data de nascimento'), tipo: 'date', col: 'col-md-4' },
             { chave: 'contacto', label: $t('Contacto') },
-            { chave: 'email', label: $t('Email'), tipo: 'email' },
+            { chave: 'email', label: $t('Email'), tipo: 'email', obrigatorio: criaConta },
             { chave: 'cargo', label: $t('Cargo'), obrigatorio: true },
             { chave: 'departamento', label: $t('Departamento') },
             { chave: 'tipo_vinculo', label: $t('Vínculo'), tipo: 'select', opcoes: VINCULOS, obrigatorio: true, col: 'col-md-4' },
@@ -147,7 +170,11 @@ async function fechar() {
             { chave: 'estado', label: $t('Estado'), tipo: 'select', opcoes: opcoesDe(['activo', 'suspenso', 'desligado']), obrigatorio: true, col: 'col-md-4' },
             { chave: 'banco', label: $t('Banco') },
             { chave: 'nib', label: 'NIB' },
+            { chave: 'tem_conta', inicial: (item) => Boolean(item?.user_id), visivel: () => false },
+            { chave: 'perfil_id', label: $t('Perfil de acesso'), tipo: 'select', opcoes: opcoesPerfil, inicial: (item) => item?.user?.perfis?.[0]?.id ?? null, dica: $t('Com um perfil, o funcionário fica com conta de acesso (entra com o email e a senha).'), col: 'col-md-6' },
+            { chave: 'password', label: $t('Senha inicial'), tipo: 'password', obrigatorio: criaConta, visivel: (campos) => Boolean(campos.perfil_id), dica: $t('Na edição, deixe em branco para manter a senha.'), col: 'col-md-6' },
         ]"
+        :transformar="semCampoAuxiliar"
         @alterado="carregarFuncionarios"
     />
 

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Teachers\Models;
 
+use App\Modules\Academic\Models\Disciplina;
 use App\Modules\Academic\Models\TurmaDisciplina;
 use App\Modules\Identity\Models\User;
 use App\Modules\Schools\Models\Concerns\PertenceAEscola;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[UseFactory(ProfessorFactory::class)]
@@ -28,6 +30,16 @@ class Professor extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Disciplinas que o professor lecciona (a especialidade guarda os nomes, para apresentação).
+     *
+     * @return BelongsToMany<Disciplina, $this>
+     */
+    public function disciplinas(): BelongsToMany
+    {
+        return $this->belongsToMany(Disciplina::class, 'disciplina_professor');
     }
 
     /**

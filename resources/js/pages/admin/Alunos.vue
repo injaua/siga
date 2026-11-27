@@ -7,6 +7,7 @@ import Field from '../../components/Field.vue';
 import Icon from '../../components/Icon.vue';
 import Loading from '../../components/Loading.vue';
 import Modal from '../../components/Modal.vue';
+import FiltroActivo from '../../components/FiltroActivo.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import Pagination from '../../components/Pagination.vue';
 import Spinner from '../../components/Spinner.vue';
@@ -17,7 +18,7 @@ import { auth } from '../../stores/auth';
 const route = useRoute();
 const { itens, meta, carregando, carregar } = useLista();
 const turmas = ref([]);
-const filtros = ref({ q: '', turma_id: route.query.turma_id ? Number(route.query.turma_id) : null, sem_turma: false, page: 1 });
+const filtros = ref({ q: '', turma_id: route.query.turma_id ? Number(route.query.turma_id) : null, classe: route.query.classe ? Number(route.query.classe) : null, sem_turma: false, page: 1 });
 const modal = ref(false);
 const { campos, errors, processing, reset, submit } = useForm();
 
@@ -27,7 +28,7 @@ const opcoesSexo = computed(() => [{ value: 'M', label: t('Masculino') }, { valu
 const buscar = () => carregar(() => api.get('/alunos', { params: { ...filtros.value, sem_turma: filtros.value.sem_turma ? 1 : 0 } }));
 
 let temporizador;
-watch(() => [filtros.value.q, filtros.value.turma_id, filtros.value.sem_turma], () => {
+watch(() => [filtros.value.q, filtros.value.turma_id, filtros.value.classe, filtros.value.sem_turma], () => {
     clearTimeout(temporizador);
     temporizador = setTimeout(() => {
         filtros.value.page = 1;
@@ -65,6 +66,7 @@ async function guardar() {
     <PageHeader :title="$t('Alunos')" :subtitle="$t('Cadastro completo, matrícula, encarregados de educação e histórico.')">
         <button v-if="auth.pode('alunos.gerir')" class="btn btn-primary" @click="novo"><Icon name="plus" :size="16" /> {{ $t('Novo aluno') }}</button>
     </PageHeader>
+    <FiltroActivo v-if="filtros.classe" :texto="$t('Só os alunos da {n}.ª classe.', { n: filtros.classe })" :limpar="{ name: 'alunos' }" />
 
     <div class="card">
         <div class="card-header bg-surface d-flex flex-wrap align-items-center gap-2 py-3">

@@ -4,6 +4,7 @@ namespace App\Modules\HumanResources\Controllers;
 
 use App\Modules\Academic\Models\AnoLectivo;
 use App\Modules\Academic\Models\Turma;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Admissions\Enums\EstadoMatricula;
 use App\Modules\Audit\Services\AuditoriaService;
 use App\Modules\Grades\Services\AvaliacaoService;
@@ -64,6 +65,8 @@ class AvaliacaoDesempenhoController extends Controller
             ->when($request->input('tipo') === 'funcionario', fn ($q) => $q->whereNotNull('funcionario_id'))
             ->when($request->filled('estado'), fn ($q) => $q->where('estado', $request->string('estado')))
             ->when($request->boolean('premiados'), fn ($q) => $q->where('premiado', true))
+            // Com âmbito pedagógico, só as avaliações dos professores do âmbito.
+            ->when(app(AmbitoPedagogico::class)->restrito($request->user(), 'desempenho.avaliar', 'desempenho.homologar'), fn ($q) => $q->whereHas('professor', fn ($p) => app(AmbitoPedagogico::class)->filtrarProfessores($p, $request->user(), 'desempenho.avaliar', 'desempenho.homologar')))
             ->orderByDesc('ano')->orderByDesc('classificacao');
 
         return RegistoResource::collection($this->paginar($query, $request));
@@ -72,6 +75,11 @@ class AvaliacaoDesempenhoController extends Controller
     public function store(Request $request): RegistoResource
     {
         $dados = $this->validar($request);
+        // Com âmbito pedagógico, só avalia os professores do âmbito (e não os funcionários).
+        if (app(AmbitoPedagogico::class)->restrito($request->user(), 'desempenho.avaliar')) {
+            $professor = Professor::query()->find($dados['professor_id'] ?? 0);
+            abort_unless($professor && app(AmbitoPedagogico::class)->abrangeProfessor($request->user(), $professor, 'desempenho.avaliar'), 403, __('Este professor não está no seu âmbito.'));
+        }
 
         $repetida = AvaliacaoDesempenho::query()
             ->where($dados['professor_id'] ? 'professor_id' : 'funcionario_id', $dados['professor_id'] ?? $dados['funcionario_id'])
@@ -141,23 +149,32 @@ class AvaliacaoDesempenhoController extends Controller
     /**
      * Quadro de honra: os três melhores alunos (média global) de cada turma do ano corrente.
      */
-    public function quadroHonra(AvaliacaoService $avaliacoes): JsonResponse
+    public function quadroHonra(Request $request, AvaliacaoService $avaliacoes, AmbitoPedagogico $ambito): JsonResponse
     {
         $ano = AnoLectivo::corrente();
         abort_if($ano === null, 422, __('Não há ano lectivo activo.'));
 
-        $dados = Cache::remember("quadro-honra.{$ano->escola_id}.{$ano->id}", now()->addMinutes(15), fn () => Turma::query()
-            ->where('ano_lectivo_id', $ano->id)->orderBy('classe')->orderBy('nome')
-            ->with(['matriculas' => fn ($q) => $q->where('estado', EstadoMatricula::Activa->value)->with('aluno.user:id,name')])->get()
-            ->map(fn (Turma $turma) => [
-                'turma' => $turma->nome,
-                'classe' => $turma->classe,
-                'alunos' => $turma->matriculas->map(function ($matricula) use ($avaliacoes, $turma) {
-                    $boletim = $avaliacoes->boletim($matricula->aluno, $matricula->setRelation('turma', $turma));
+        $restrito = $ambito->restritoNaPedagogia($request->user());
+        $chave = "quadro-honra.{$ano->escola_id}.{$ano->id}".($restrito ? ".utilizador{$request->user()->id}" : '');
 
-                    return ['aluno' => $matricula->aluno->user?->name, 'numero_matricula' => $matricula->aluno->numero_matricula, 'media' => $boletim['media_global'], 'situacao' => $boletim['situacao']];
-                })->filter(fn (array $a) => $a['media'] !== null)->sortByDesc('media')->take(3)->values(),
-            ])->filter(fn (array $t) => $t['alunos']->isNotEmpty())->values()->all());
+        // Com âmbito pedagógico, só as turmas do âmbito.
+        $dados = Cache::remember($chave, now()->addMinutes(15), fn () => Turma::query()
+            ->where('ano_lectivo_id', $ano->id)->orderBy('classe')->orderBy('nome')
+            ->when($restrito, fn ($q) => $ambito->filtrarTurmas($q, $request->user(), 'turmas.ver', 'alunos.ver', 'professores.ver', 'pautas.ver', 'horarios.ver'))
+            ->with(['matriculas' => fn ($q) => $q->where('estado', EstadoMatricula::Activa->value)->with('aluno.user:id,name')])->get()
+            ->map(function (Turma $turma) use ($avaliacoes) {
+                // Médias de toda a turma calculadas de uma vez (e não aluno a aluno).
+                $situacoes = $avaliacoes->situacoesDaTurma($turma);
+
+                return [
+                    'turma' => $turma->nome,
+                    'classe' => $turma->classe,
+                    'alunos' => $turma->matriculas->map(fn ($matricula) => [
+                        'aluno' => $matricula->aluno->user?->name, 'numero_matricula' => $matricula->aluno->numero_matricula,
+                        'media' => $situacoes[$matricula->aluno_id]['media_global'] ?? null, 'situacao' => $situacoes[$matricula->aluno_id]['situacao'] ?? null,
+                    ])->filter(fn (array $a) => $a['media'] !== null)->sortByDesc('media')->take(3)->values(),
+                ];
+            })->filter(fn (array $t) => $t['alunos']->isNotEmpty())->values()->all());
 
         return response()->json(['data' => $dados]);
     }

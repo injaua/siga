@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import api from '../../api';
+import api, { parseError } from '../../api';
 import BotaoExportar from '../../components/BotaoExportar.vue';
 import Icon from '../../components/Icon.vue';
 import Loading from '../../components/Loading.vue';
@@ -14,8 +14,14 @@ import { t } from '../../i18n';
 const dados = ref(null);
 const indicador = ref('positivas');
 
+const erro = ref(null);
+
 onMounted(async () => {
-    dados.value = (await api.get('/rede/comparativo')).data.data;
+    try {
+        dados.value = (await api.get('/rede/comparativo')).data.data;
+    } catch (error) {
+        erro.value = parseError(error).message;
+    }
 });
 
 const ordenadas = computed(() => [...(dados.value?.escolas ?? [])]
@@ -33,7 +39,8 @@ const tabela = computed(() => ({
 
 <template>
     <PageHeader :title="$t('Comparativo da rede')" :subtitle="$t('Indicadores das escolas lado a lado (trimestre actual, últimos 30 dias e propinas do ano).')" />
-    <Loading v-if="!dados" />
+    <div v-if="erro" class="alert alert-warning" role="alert">{{ erro }}</div>
+    <Loading v-else-if="!dados" />
     <template v-else>
         <div v-if="dados.alertas.length" class="alert alert-warning small">
             <p class="fw-semibold mb-1"><Icon name="alert" :size="14" /> {{ $t('Escolas mais de 10 pontos abaixo da média da rede') }}</p>

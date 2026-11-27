@@ -36,6 +36,23 @@ class PublicoControllerTest extends TestCase
         $this->getJson('/api/v1/publico?escola=ESG-B')->assertJsonPath('data.escola', 'Escola B');
     }
 
+    public function test_shows_the_pre_enrolment_link_of_schools_with_open_applications(): void
+    {
+        $escola = Entidade::factory()->create(['nome' => 'Escola A', 'codigo' => 'ESG-A']);
+
+        $this->getJson('/api/v1/publico')
+            ->assertJsonPath('data.inscricao.codigo', 'ESG-A')
+            ->assertJsonPath('data.inscricao.abertas', false);
+
+        Configuracao::factory()->create(['escola_id' => $escola->id, 'chave' => 'inscricoes_abertas', 'valor' => '1']);
+        $this->getJson('/api/v1/publico')->assertJsonPath('data.inscricao.abertas', true);
+
+        Entidade::factory()->create(['nome' => 'Escola B', 'codigo' => 'ESG-B']);
+        $this->getJson('/api/v1/publico')
+            ->assertJsonPath('data.inscricao', null)
+            ->assertJsonPath('data.escolas_inscricao', [['nome' => 'Escola A', 'codigo' => 'ESG-A']]);
+    }
+
     public function test_answers_validation_errors_in_english_when_requested(): void
     {
         $this->postJson('/api/v1/login', ['email' => 'x@example.com', 'password' => 'errada'], ['X-Locale' => 'en'])

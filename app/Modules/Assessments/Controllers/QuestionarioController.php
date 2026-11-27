@@ -3,6 +3,7 @@
 namespace App\Modules\Assessments\Controllers;
 
 use App\Modules\Academic\Models\TurmaDisciplina;
+use App\Modules\Academic\Services\AmbitoPedagogico;
 use App\Modules\Assessments\Models\Questionario;
 use App\Modules\Assessments\Models\TentativaQuestionario;
 use App\Modules\Assessments\Services\QuestionarioService;
@@ -34,6 +35,7 @@ class QuestionarioController extends Controller
             ->with(['turmaDisciplina.turma:id,nome', 'turmaDisciplina.disciplina:id,nome'])
             ->withCount(['questoes', 'tentativas', 'tentativas as submetidas_count' => fn ($query) => $query->whereNotNull('submetida_em')])
             ->when(! $user->temPermissao('pedagogico.supervisionar'), fn ($query) => $query->whereHas('turmaDisciplina', fn ($td) => $td->where('professor_id', $user->professor?->id ?? 0)))
+            ->whereHas('turmaDisciplina', fn ($td) => app(AmbitoPedagogico::class)->filtrarTurmaDisciplinas($td, $user, 'pedagogico.supervisionar'))
             ->when($request->filled('turma_disciplina_id'), fn ($query) => $query->where('turma_disciplina_id', $request->integer('turma_disciplina_id')))
             ->latest('inicio'), $request));
     }
@@ -115,10 +117,10 @@ class QuestionarioController extends Controller
         Gate::authorize('lancarNotas', $turmaDisciplina);
 
         $dados = $request->validate([
-            'trimestre' => ['required', 'integer', 'between:1,3'],
-            'tipo' => ['required', Rule::enum(TipoNota::class)],
+            'trimestre' => ['required', 'integer', Rule::in([$avaliacoes->trimestreActual()])],
+            'tipo' => ['required', Rule::enum(TipoNota::class)->only(TipoNota::lancaveis())],
             'numero' => ['required', 'integer', 'between:1,5'],
-        ]);
+        ], ['trimestre.in' => __('Só o trimestre actual (:n.º) está aberto ao lançamento de notas.', ['n' => $avaliacoes->trimestreActual()])]);
 
         $tentativas = $questionario->tentativas()->whereNotNull('submetida_em')->get();
         $prontas = $tentativas->where('pendente_correcao', false);
